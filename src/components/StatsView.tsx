@@ -2,9 +2,10 @@ import { useMemo, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { computeInsights, type Count, type StatsRange } from "../lib/stats";
 import { buildHref, handleLinkClick } from "../lib/routes";
+import { isoToday } from "../lib/format";
 import { posterSrc, TMDB_GENRES } from "../lib/tmdb";
 import type { MovieView } from "../types";
-import { ChartIcon, FilmIcon, StarIcon } from "./Icons";
+import { ChartIcon, CloseIcon, FilmIcon, SparkIcon, StarIcon } from "./Icons";
 import { AchievementsPanel } from "./AchievementsPanel";
 import { WatchHeatmap } from "./WatchHeatmap";
 
@@ -233,13 +234,18 @@ export function StatsView() {
   const movies = useAppStore((s) => s.movies);
   const openPerson = useAppStore((s) => s.openPerson);
   const openAdvanced = useAppStore((s) => s.openAdvanced);
+  const showToast = useAppStore((s) => s.showToast);
+  const selectMovie = useAppStore((s) => s.selectMovie);
   const [range, setRange] = useState<StatsRange>("all");
+  const [recapOpen, setRecapOpen] = useState(false);
 
   const browseGenre = (label: string) => {
     const g = TMDB_GENRES.find((x) => x.name === label);
     if (g) openAdvanced(g.id);
   };
   const s = useMemo(() => computeInsights(movies, range), [movies, range]);
+  const yearInsights = useMemo(() => computeInsights(movies, "year"), [movies]);
+  const currentYear = isoToday().slice(0, 4);
 
   if (movies.length === 0) {
     return (
@@ -280,18 +286,30 @@ export function StatsView() {
             ? `${s.totalTracked} tracked · ${s.favoriteCount} favorites`
             : `${s.watchedCount} watched in period`}
         </span>
-        <div className="inline-flex rounded-lg bg-ink-900 p-0.5 ring-1 ring-white/[0.08]">
-          {(Object.keys(RANGE_LABELS) as StatsRange[]).map((r) => (
+        <div className="flex flex-wrap items-center gap-2">
+          {yearInsights.watchedCount > 0 && (
             <button
-              key={r}
-              onClick={() => setRange(r)}
-              className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${
-                range === r ? "bg-white/[0.12] text-white" : "text-zinc-500 hover:text-zinc-200"
-              }`}
+              type="button"
+              onClick={() => setRecapOpen(true)}
+              className="btn btn-secondary btn-sm text-[12px]"
             >
-              {RANGE_LABELS[r]}
+              <SparkIcon width={13} height={13} className="text-accent" />
+              {currentYear} Recap
             </button>
-          ))}
+          )}
+          <div className="inline-flex rounded-lg bg-ink-900 p-0.5 ring-1 ring-white/[0.08]">
+            {(Object.keys(RANGE_LABELS) as StatsRange[]).map((r) => (
+              <button
+                key={r}
+                onClick={() => setRange(r)}
+                className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${
+                  range === r ? "bg-white/[0.12] text-white" : "text-zinc-500 hover:text-zinc-200"
+                }`}
+              >
+                {RANGE_LABELS[r]}
+              </button>
+            ))}
+          </div>
         </div>
       </div>
 
@@ -513,6 +531,145 @@ export function StatsView() {
       )}
 
       <AchievementsPanel movies={movies} />
+
+      {recapOpen && (
+        <div
+          className="overlay items-center justify-center"
+          onMouseDown={() => setRecapOpen(false)}
+        >
+          <div
+            className="modal max-w-lg p-6 space-y-5"
+            onMouseDown={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p className="text-[11px] font-semibold uppercase tracking-[0.09em] text-accent">
+                  Year in Review
+                </p>
+                <h2 className="mt-0.5 text-xl font-semibold text-white">
+                  {currentYear} Cinema Recap
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setRecapOpen(false)}
+                aria-label="Close recap"
+                className="icon-btn p-1.5"
+              >
+                <CloseIcon width={18} height={18} />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-3">
+              <div className="inset-panel p-3">
+                <div className="text-[11px] text-zinc-500">Films Watched</div>
+                <div className="mt-1 text-xl font-semibold font-mono text-zinc-100 tabular-nums">
+                  {yearInsights.watchedCount}
+                </div>
+              </div>
+              <div className="inset-panel p-3">
+                <div className="text-[11px] text-zinc-500">Screen Time</div>
+                <div className="mt-1 text-xl font-semibold font-mono text-zinc-100 tabular-nums">
+                  {formatWatchTime(yearInsights.totalMinutes).value}
+                </div>
+              </div>
+              <div className="inset-panel p-3">
+                <div className="text-[11px] text-zinc-500">Top Genre</div>
+                <div className="mt-1 truncate text-[15px] font-semibold text-zinc-100">
+                  {yearInsights.topGenres[0]?.label ?? "—"}
+                </div>
+              </div>
+              <div className="inset-panel p-3">
+                <div className="text-[11px] text-zinc-500">Top Director</div>
+                <div className="mt-1 truncate text-[15px] font-semibold text-zinc-100">
+                  {yearInsights.topDirectors[0]?.label ?? "—"}
+                </div>
+              </div>
+            </div>
+
+            {yearInsights.topRated.length > 0 && (
+              <div className="space-y-2">
+                <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+                  Top Rated of {currentYear}
+                </div>
+                <div className="grid grid-cols-4 gap-2.5">
+                  {yearInsights.topRated.slice(0, 4).map((m) => {
+                    const poster = posterSrc(m, "w185");
+                    return (
+                      <a
+                        key={m.tmdb_id}
+                        href={buildHref({ movieId: m.tmdb_id })}
+                        onClick={(e) =>
+                          handleLinkClick(e, () => {
+                            setRecapOpen(false);
+                            selectMovie(m.tmdb_id);
+                          })
+                        }
+                        title={m.title}
+                        className="group relative aspect-[2/3] overflow-hidden rounded-lg bg-ink-800 ring-1 ring-white/[0.1]"
+                      >
+                        {poster ? (
+                          <img
+                            src={poster}
+                            alt={m.title}
+                            className="h-full w-full object-cover"
+                          />
+                        ) : (
+                          <div className="flex h-full items-center justify-center p-2 text-center text-[10px] text-zinc-500">
+                            {m.title}
+                          </div>
+                        )}
+                      </a>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="flex items-center justify-end gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => {
+                  const topTitles = yearInsights.topRated
+                    .slice(0, 4)
+                    .map((m) => `${m.title}${m.rating != null ? ` (${(m.rating / 2).toFixed(1)}★)` : ""}`)
+                    .join(", ");
+                  const lines = [
+                    `My ${currentYear} Movie Tracker Recap`,
+                    `Films watched: ${yearInsights.watchedCount}`,
+                    `Screen time: ${formatWatchTime(yearInsights.totalMinutes).value}`,
+                    yearInsights.avgRating != null
+                      ? `Average rating: ${yearInsights.avgRating.toFixed(2)}★`
+                      : null,
+                    yearInsights.topGenres[0]
+                      ? `Top genre: ${yearInsights.topGenres[0].label}`
+                      : null,
+                    yearInsights.topDirectors[0]
+                      ? `Top director: ${yearInsights.topDirectors[0].label}`
+                      : null,
+                    topTitles ? `Top picks: ${topTitles}` : null,
+                  ]
+                    .filter(Boolean)
+                    .join("\n");
+                  void navigator.clipboard?.writeText(lines).then(() => {
+                    showToast("Copied recap summary to clipboard");
+                  });
+                }}
+                className="btn btn-primary btn-sm"
+              >
+                Copy summary
+              </button>
+              <button
+                type="button"
+                onClick={() => setRecapOpen(false)}
+                className="btn btn-ghost btn-sm"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

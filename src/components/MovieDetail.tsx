@@ -78,8 +78,8 @@ function MovieHeader({
   const runtimeStr = runtimeLabel(runtime);
 
   return (
-    <div className="-mt-20 flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-5">
-      <div className="h-[10.5rem] w-28 shrink-0 overflow-hidden rounded-xl bg-ink-800 shadow-xl shadow-black/60 ring-1 ring-white/15 sm:h-52 sm:w-36">
+    <div className="relative z-10 -mt-20 flex flex-col gap-4 sm:flex-row sm:items-end sm:gap-5">
+      <div className="aspect-[2/3] w-28 shrink-0 overflow-hidden rounded-xl bg-ink-800 shadow-xl shadow-black/60 ring-1 ring-white/15 sm:w-36">
         {poster ? (
           <img src={poster} alt={title} className="h-full w-full object-cover" />
         ) : (
@@ -285,12 +285,90 @@ function CreditsSection({
   );
 }
 
+function CollectionSection({
+  currentId,
+  extras,
+}: {
+  currentId: number;
+  extras: MovieExtras | null;
+}) {
+  const movies = useAppStore((s) => s.movies);
+  const selectMovie = useAppStore((s) => s.selectMovie);
+
+  const collection = extras?.collection;
+  if (!collection || collection.parts.length < 2) return null;
+
+  const statusById = new Map(movies.map((m) => [m.tmdb_id, m.status]));
+  const watchedInSeries = collection.parts.filter(
+    (p) => statusById.get(p.id) === "watched",
+  ).length;
+
+  return (
+    <section className="space-y-2.5">
+      <div className="flex items-baseline justify-between border-b border-white/[0.07] pb-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
+          {collection.name}
+        </h3>
+        <span className="text-[11px] font-mono tabular-nums text-zinc-500">
+          {watchedInSeries} / {collection.parts.length} watched
+        </span>
+      </div>
+      <div className="scroll-row flex gap-3 overflow-x-auto pb-1">
+        {collection.parts.map((part) => {
+          const poster = tmdbImage(part.poster_path, "w185");
+          const isCurrent = part.id === currentId;
+          const st = statusById.get(part.id);
+          return (
+            <a
+              key={part.id}
+              href={buildHref({ movieId: part.id })}
+              onClick={(e) => handleLinkClick(e, () => selectMovie(part.id))}
+              className={`group w-[78px] shrink-0 text-left no-underline ${
+                isCurrent ? "opacity-100" : "opacity-85 hover:opacity-100"
+              }`}
+            >
+              <div
+                className={`relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-800 ring-1 transition ${
+                  isCurrent
+                    ? "ring-2 ring-accent"
+                    : "ring-white/[0.08] group-hover:ring-white/30"
+                }`}
+              >
+                {poster ? (
+                  <img
+                    src={poster}
+                    alt={part.title}
+                    loading="lazy"
+                    className="h-full w-full object-cover"
+                  />
+                ) : (
+                  <div className="flex h-full items-center justify-center text-zinc-600">
+                    <FilmIcon width={18} height={18} />
+                  </div>
+                )}
+                {st === "watched" && (
+                  <span className="absolute right-1 top-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-600 text-white shadow">
+                    <CheckIcon width={10} height={10} strokeWidth={2.5} />
+                  </span>
+                )}
+              </div>
+              <div className="mt-1 line-clamp-2 text-[11px] leading-tight text-zinc-300 group-hover:text-white">
+                {part.title}
+              </div>
+            </a>
+          );
+        })}
+      </div>
+    </section>
+  );
+}
+
 function ExtrasSidebarCard({ extras }: { extras: MovieExtras | null }) {
   if (!extras || (!extras.trailerUrl && extras.providers.length === 0)) return null;
   return (
     <div className="inset-panel p-3.5 space-y-2.5">
       <div className="text-[11px] font-semibold uppercase tracking-[0.08em] text-zinc-400">
-        Where to watch
+        Where to watch{extras.providerRegion ? ` (${extras.providerRegion})` : ""}
       </div>
       {extras.providers.length > 0 && (
         <div className="flex flex-wrap gap-1.5">
@@ -351,7 +429,12 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
   const setSpoiler = useAppStore((s) => s.setSpoiler);
   const removeMovie = useAppStore((s) => s.removeMovie);
   const filterLibraryBy = useAppStore((s) => s.filterLibraryBy);
+  const showToast = useAppStore((s) => s.showToast);
+  const searchOpen = useAppStore((s) => s.searchOpen);
+  const settingsOpen = useAppStore((s) => s.settingsOpen);
+  const advancedOpen = useAppStore((s) => s.advancedOpen);
   const apiKey = useAppStore((s) => s.apiKey);
+  const watchRegion = useAppStore((s) => s.watchRegion);
 
   const [notesDraft, setNotesDraft] = useState("");
   const [reviewDraft, setReviewDraft] = useState("");
@@ -374,7 +457,7 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
     setExtras(null);
     if (!apiKey) return;
     let cancelled = false;
-    getMovieExtras(movie.tmdb_id, apiKey)
+    getMovieExtras(movie.tmdb_id, apiKey, watchRegion)
       .then((e) => {
         if (!cancelled) setExtras(e);
       })
@@ -384,7 +467,7 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
     return () => {
       cancelled = true;
     };
-  }, [movie.tmdb_id, apiKey]);
+  }, [movie.tmdb_id, apiKey, watchRegion]);
 
   const poster = posterSrc(movie, "w342");
   const backdrop = tmdbImage(movie.backdrop_path, "w780");
@@ -398,6 +481,62 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
       await setWatchDates(movie.tmdb_id, [isoToday()]);
     }
   }
+
+  // Keyboard quick-logging inside Film Detail (1-5 rate, 0 clear, f favorite, w watched).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.metaKey || e.ctrlKey || e.altKey) return;
+      if (searchOpen || settingsOpen || advancedOpen) return;
+      const target = e.target as HTMLElement | null;
+      if (
+        target &&
+        (target.tagName === "INPUT" ||
+          target.tagName === "TEXTAREA" ||
+          target.tagName === "SELECT" ||
+          target.isContentEditable)
+      ) {
+        return;
+      }
+
+      const key = e.key.toLowerCase();
+      if (key >= "1" && key <= "5") {
+        e.preventDefault();
+        void setRating(movie.tmdb_id, Number(key) * 2);
+        showToast(`Rated ${key}★`);
+      } else if (key === "0") {
+        e.preventDefault();
+        void setRating(movie.tmdb_id, null);
+        showToast("Rating cleared");
+      } else if (key === "f") {
+        e.preventDefault();
+        void setFavorite(movie.tmdb_id, !movie.favorite);
+      } else if (key === "w") {
+        e.preventDefault();
+        void (async () => {
+          await setStatus(movie.tmdb_id, "watched");
+          if (movie.watch_dates.length === 0) {
+            await setWatchDates(movie.tmdb_id, [isoToday()]);
+          }
+          showToast(`Marked “${movie.title}” as watched`);
+        })();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [
+    movie.tmdb_id,
+    movie.title,
+    movie.favorite,
+    movie.watch_dates.length,
+    searchOpen,
+    settingsOpen,
+    advancedOpen,
+    setRating,
+    setFavorite,
+    setStatus,
+    setWatchDates,
+    showToast,
+  ]);
 
   function addWatchDate(date: string) {
     if (!date) return;
@@ -473,6 +612,8 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
               extras={extras}
               onOpenPerson={openPerson}
             />
+
+            <CollectionSection currentId={movie.tmdb_id} extras={extras} />
 
             <section className="inset-panel p-4 space-y-3">
               <div className="flex items-center justify-between border-b border-white/[0.06] pb-2">
@@ -721,6 +862,7 @@ function LibraryDetail({ movie }: { movie: MovieView }) {
 
 function PreviewDetail({ id }: { id: number }) {
   const apiKey = useAppStore((s) => s.apiKey);
+  const watchRegion = useAppStore((s) => s.watchRegion);
   const clearSelection = useAppStore((s) => s.clearSelection);
   const openPerson = useAppStore((s) => s.openPerson);
   const addMovie = useAppStore((s) => s.addMovie);
@@ -753,7 +895,7 @@ function PreviewDetail({ id }: { id: number }) {
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
-    getMovieExtras(id, apiKey)
+    getMovieExtras(id, apiKey, watchRegion)
       .then((e) => {
         if (!cancelled) setExtras(e);
       })
@@ -763,7 +905,7 @@ function PreviewDetail({ id }: { id: number }) {
     return () => {
       cancelled = true;
     };
-  }, [id, apiKey]);
+  }, [id, apiKey, watchRegion]);
 
   const poster = tmdbImage(details?.poster_path, "w342");
   const backdrop = tmdbImage(details?.backdrop_path, "w780");
@@ -843,6 +985,8 @@ function PreviewDetail({ id }: { id: number }) {
                   extras={extras}
                   onOpenPerson={openPerson}
                 />
+
+                <CollectionSection currentId={details.id} extras={extras} />
               </div>
 
               <aside className="space-y-3.5">

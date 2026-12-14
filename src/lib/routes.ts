@@ -12,7 +12,7 @@ interface RouteTarget {
 }
 
 const VALID_VIEWS: AppView[] = ["library", "insights", "discover", "recommend"];
-const VALID_TABS: LibraryTab[] = ["all", "to_watch", "watching", "watched", "dropped", "favorites"];
+const VALID_TABS: LibraryTab[] = ["all", "to_watch", "watching", "watched", "dropped", "favorites", "diary"];
 
 /** Build an app-relative URL that works both at "/" locally and "/movie-tracker/" on GitHub Pages. */
 export function buildHref(target: RouteTarget): string {

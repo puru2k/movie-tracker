@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { searchMoviesPaged, tmdbImage } from "../lib/tmdb";
 import { releaseYear } from "../lib/format";
@@ -46,14 +46,21 @@ export function SearchModal() {
 
   const [query, setQuery] = useState("");
   const [addingId, setAddingId] = useState<number | null>(null);
+  const [activeIdx, setActiveIdx] = useState(-1);
+  const itemRefs = useRef<(HTMLLIElement | null)[]>([]);
   const debouncedQuery = useDebounced(query, 350);
 
   useEffect(() => {
     if (!open) {
       setQuery("");
       setAddingId(null);
+      setActiveIdx(-1);
     }
   }, [open]);
+
+  useEffect(() => {
+    setActiveIdx(-1);
+  }, [debouncedQuery]);
 
   const { results, isFetching, error, hasMore, loadingMore, loadMore } = usePagedSearch(
     ["search", debouncedQuery],
@@ -62,7 +69,29 @@ export function SearchModal() {
     60_000,
   );
 
+  useEffect(() => {
+    if (activeIdx >= 0) {
+      itemRefs.current[activeIdx]?.scrollIntoView({ block: "nearest" });
+    }
+  }, [activeIdx]);
+
   if (!open) return null;
+
+  function handleInputKeyDown(e: React.KeyboardEvent<HTMLInputElement>) {
+    if (results.length === 0) return;
+    if (e.key === "ArrowDown") {
+      e.preventDefault();
+      setActiveIdx((i) => Math.min(results.length - 1, i + 1));
+    } else if (e.key === "ArrowUp") {
+      e.preventDefault();
+      setActiveIdx((i) => Math.max(-1, i - 1));
+    } else if (e.key === "Enter" && activeIdx >= 0 && results[activeIdx]) {
+      e.preventDefault();
+      const target = results[activeIdx];
+      close();
+      selectMovie(target.id);
+    }
+  }
 
   async function handleAdd(id: number, status: WatchStatus) {
     setAddingId(id);
@@ -85,6 +114,7 @@ export function SearchModal() {
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={handleInputKeyDown}
             placeholder="Search movies on TMDB…"
             className="flex-1 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500"
           />
@@ -148,12 +178,21 @@ export function SearchModal() {
           ) : (
             <>
               <ul className="divide-y divide-white/[0.06]">
-                {results.map((r) => {
+                {results.map((r, idx) => {
                   const poster = tmdbImage(r.poster_path, "w185");
                   const saved = savedIds.has(r.id);
                   const busy = addingId === r.id;
+                  const highlighted = idx === activeIdx;
                   return (
-                    <li key={r.id} className="flex gap-3.5 px-4 py-3 transition hover:bg-white/[0.02]">
+                    <li
+                      key={r.id}
+                      ref={(el) => {
+                        itemRefs.current[idx] = el;
+                      }}
+                      className={`flex gap-3.5 px-4 py-3 transition ${
+                        highlighted ? "bg-white/[0.06]" : "hover:bg-white/[0.02]"
+                      }`}
+                    >
                       <a
                         href={buildHref({ movieId: r.id })}
                         onClick={(e) =>

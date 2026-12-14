@@ -30,25 +30,39 @@ async function request<T>(path: string, apiKey: string, params: Record<string, s
   url.searchParams.set("api_key", apiKey);
   for (const [k, v] of Object.entries(params)) url.searchParams.set(k, v);
 
-  const res = await fetch(url.toString(), {
-    headers: { accept: "application/json" },
-  });
+  for (let attempt = 0; attempt < 3; attempt++) {
+    const res = await fetch(url.toString(), {
+      headers: { accept: "application/json" },
+    });
 
-  if (!res.ok) {
-    let message = `TMDB request failed (${res.status})`;
-    try {
-      const body = (await res.json()) as TmdbError;
-      if (body.status_message) message = body.status_message;
-    } catch {
-      /* ignore parse errors */
+    if (res.status === 429 && attempt < 2) {
+      const retrySec = Number(res.headers.get("Retry-After"));
+      const delayMs =
+        Number.isFinite(retrySec) && retrySec > 0
+          ? Math.min(3000, Math.max(400, retrySec * 1000))
+          : 600 * (attempt + 1);
+      await new Promise((r) => setTimeout(r, delayMs));
+      continue;
     }
-    if (res.status === 401) {
-      message = "Invalid TMDB API key. Check it in Settings.";
+
+    if (!res.ok) {
+      let message = `TMDB request failed (${res.status})`;
+      try {
+        const body = (await res.json()) as TmdbError;
+        if (body.status_message) message = body.status_message;
+      } catch {
+        /* ignore parse errors */
+      }
+      if (res.status === 401) {
+        message = "Invalid TMDB API key. Check it in Settings.";
+      }
+      throw new Error(message);
     }
-    throw new Error(message);
+
+    return (await res.json()) as T;
   }
 
-  return (await res.json()) as T;
+  throw new Error("TMDB rate limit exceeded. Please try again in a moment.");
 }
 
 /** Validate an API key by hitting a lightweight authenticated endpoint. */
@@ -365,6 +379,12 @@ interface CrewCredit {
   profilePath: string | null;
 }
 
+interface CollectionInfo {
+  id: number;
+  name: string;
+  parts: TmdbSearchResult[];
+}
+
 export interface MovieExtras {
   trailerUrl: string | null;
   voteAverage: number | null;
@@ -374,11 +394,13 @@ export interface MovieExtras {
   providerRegion: string | null;
   cast: CastCredit[];
   crew: CrewCredit[];
+  collection: CollectionInfo | null;
 }
 
 interface RawExtrasResponse {
   vote_average: number | null;
   vote_count: number | null;
+  belongs_to_collection?: { id: number; name: string } | null;
   videos?: { results?: Array<{ site: string; type: string; key: string; official?: boolean }> };
   "watch/providers"?: {
     results?: Record<string, { flatrate?: Array<{ provider_name: string }> }>;
@@ -398,7 +420,21 @@ interface RawExtrasResponse {
   };
 }
 
-/** Fetch live extras (trailer, public rating, streaming providers, credit portraits). Not persisted. */
+interface RawCollectionResponse {
+  id: number;
+  name: string;
+  parts: Array<{
+    id: number;
+    title: string;
+    poster_path: string | null;
+    backdrop_path: string | null;
+    release_date?: string | null;
+    overview?: string | null;
+    vote_average?: number | null;
+  }>;
+}
+
+/** Fetch live extras (trailer, rating, streaming providers, credits, collection). Not persisted. */
 export async function getMovieExtras(
   tmdbId: number,
   apiKey: string,
@@ -416,7 +452,7 @@ export async function getMovieExtras(
     videos.find((v) => v.site === "YouTube");
 
   const provResults = data["watch/providers"]?.results ?? {};
-  const regionKey = provResults[region] ? region : Object.keys(provResults)[0];
+  const regionKey = provResults[region] ? region : undefined;
   const flatrate = regionKey ? (provResults[regionKey]?.flatrate ?? []) : [];
 
   const cast: CastCredit[] = (data.credits?.cast ?? [])
@@ -445,14 +481,45 @@ export async function getMovieExtras(
     if (crew.length >= 10) break;
   }
 
+  let collection: CollectionInfo | null = null;
+  if (data.belongs_to_collection?.id) {
+    try {
+      const col = await request<RawCollectionResponse>(
+        `/collection/${data.belongs_to_collection.id}`,
+        apiKey,
+        { language: "en-US" },
+      );
+      const parts: TmdbSearchResult[] = (col.parts ?? [])
+        .slice()
+        .sort((a, b) =>
+          (a.release_date || "9999").localeCompare(b.release_date || "9999"),
+        )
+        .map((p) => ({
+          id: p.id,
+          title: p.title,
+          poster_path: p.poster_path,
+          backdrop_path: p.backdrop_path,
+          release_date: p.release_date || null,
+          overview: p.overview ?? null,
+          vote_average: p.vote_average ?? null,
+        }));
+      if (parts.length > 1) {
+        collection = { id: col.id, name: col.name, parts };
+      }
+    } catch {
+      /* best-effort collection fetch */
+    }
+  }
+
   return {
     trailerUrl: trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null,
     voteAverage: data.vote_average ?? null,
     voteCount: data.vote_count ?? null,
     providers: flatrate.map((p) => p.provider_name),
-    providerRegion: regionKey ?? null,
+    providerRegion: regionKey ?? region,
     cast,
     crew,
+    collection,
   };
 }
 

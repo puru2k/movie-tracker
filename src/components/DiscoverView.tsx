@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { discoverSearch, getDiscoverList, tmdbImage, type DiscoverCategory } from "../lib/tmdb";
+import { discoverSearch, getDiscoverList, searchMovies, tmdbImage, type DiscoverCategory } from "../lib/tmdb";
 import { useAppStore } from "../store/useAppStore";
 import { PosterAddCard } from "./PosterAddCard";
 import { StarRating } from "./StarRating";
@@ -262,13 +262,40 @@ export function DiscoverView() {
   const openSettings = useAppStore((s) => s.openSettings);
   const openAdvanced = useAppStore((s) => s.openAdvanced);
   const selectMovie = useAppStore((s) => s.selectMovie);
+  const showToast = useAppStore((s) => s.showToast);
   const setView = useAppStore((s) => s.setView);
   const setActiveTab = useAppStore((s) => s.setActiveTab);
 
   const [quoteIdx, setQuoteIdx] = useState(() =>
     Math.floor(Math.random() * MOVIE_QUOTES.length),
   );
+  const [openingQuote, setOpeningQuote] = useState(false);
   const quote = MOVIE_QUOTES[quoteIdx % MOVIE_QUOTES.length];
+
+  async function openQuotedFilm() {
+    const localMatch = movies.find(
+      (m) =>
+        m.title.toLowerCase() === quote.movie.toLowerCase() &&
+        (!m.release_date || m.release_date.startsWith(String(quote.year))),
+    );
+    if (localMatch) {
+      selectMovie(localMatch.tmdb_id);
+      return;
+    }
+    if (!apiKey || openingQuote) return;
+    setOpeningQuote(true);
+    try {
+      const results = await searchMovies(quote.movie, apiKey);
+      const exact =
+        results.find((r) => r.release_date?.startsWith(String(quote.year))) ?? results[0];
+      if (exact) selectMovie(exact.id);
+      else showToast(`Couldn't find "${quote.movie}" on TMDB`, { tone: "error" });
+    } catch {
+      showToast(`Couldn't load "${quote.movie}"`, { tone: "error" });
+    } finally {
+      setOpeningQuote(false);
+    }
+  }
 
   const userHandle =
     cloud && !guest && userEmail ? userEmail.split("@")[0] : null;
@@ -301,19 +328,27 @@ export function DiscoverView() {
         <h1 className="text-2xl md:text-[28px] font-semibold tracking-tight text-zinc-50">
           {userHandle ? `Welcome back, ${userHandle}` : "Discover cinema"}
         </h1>
-        <button
-          type="button"
-          onClick={() => setQuoteIdx((i) => (i + 1) % MOVIE_QUOTES.length)}
-          title="Click for another quote"
-          className="group mt-2.5 flex flex-col items-start text-left focus:outline-none"
-        >
-          <blockquote className="font-serif text-[15px] italic leading-relaxed text-zinc-300 transition-colors group-hover:text-zinc-100">
-            “{quote.quote}”
-          </blockquote>
-          <span className="mt-1 text-[12px] text-zinc-500 transition-colors group-hover:text-accent">
+        <div className="mt-2.5 flex flex-col items-start">
+          <button
+            type="button"
+            onClick={() => setQuoteIdx((i) => (i + 1) % MOVIE_QUOTES.length)}
+            title="Click for another quote"
+            className="text-left focus:outline-none group"
+          >
+            <blockquote className="font-serif text-[15px] italic leading-relaxed text-zinc-300 transition-colors group-hover:text-zinc-100">
+              “{quote.quote}”
+            </blockquote>
+          </button>
+          <button
+            type="button"
+            disabled={openingQuote}
+            onClick={() => void openQuotedFilm()}
+            title={`Open ${quote.movie} (${quote.year})`}
+            className="mt-1 text-[12px] text-zinc-500 underline-offset-2 transition-colors hover:text-accent hover:underline"
+          >
             — {quote.movie} ({quote.year})
-          </span>
-        </button>
+          </button>
+        </div>
       </section>
 
       {CATEGORIES.map((c) => (

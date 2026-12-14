@@ -1,7 +1,8 @@
 import { useRef, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { validateApiKey } from "../lib/tmdb";
-import { exportLibrary, importLibrary, type ImportProgress } from "../lib/porting";
+import { exportJsonBackup, exportLibrary, importLibrary, type ImportProgress } from "../lib/porting";
+import { WATCH_REGIONS } from "../lib/settings";
 import type { GridSize, LibraryLayout } from "../types";
 import { CloseIcon, LayoutGridIcon, ListIcon } from "./Icons";
 
@@ -19,8 +20,10 @@ export function SettingsModal() {
   const refresh = useAppStore((s) => s.refresh);
   const layout = useAppStore((s) => s.layout);
   const gridSize = useAppStore((s) => s.gridSize);
+  const watchRegion = useAppStore((s) => s.watchRegion);
   const setLayout = useAppStore((s) => s.setLayout);
   const setGridSize = useAppStore((s) => s.setGridSize);
+  const setWatchRegion = useAppStore((s) => s.setWatchRegion);
   const cloud = useAppStore((s) => s.cloud);
   const guest = useAppStore((s) => s.guest);
   const userEmail = useAppStore((s) => s.userEmail);
@@ -85,26 +88,38 @@ export function SettingsModal() {
     }
   }
 
+  async function handleExportJson() {
+    setDataErr(false);
+    setDataMsg("");
+    try {
+      if (movies.length === 0) {
+        setDataErr(true);
+        setDataMsg("Your library is empty — nothing to export yet.");
+        return;
+      }
+      const count = await exportJsonBackup(movies);
+      setDataMsg(`Saved JSON backup of ${count} ${count === 1 ? "movie" : "movies"}.`);
+    } catch (e) {
+      setDataErr(true);
+      setDataMsg(e instanceof Error ? e.message : "Export failed.");
+    }
+  }
+
   function handleImportClick() {
     setDataErr(false);
     setDataMsg("");
-    if (!apiKey) {
-      setDataErr(true);
-      setDataMsg("A TMDB API key isn't configured, so imported titles can't be matched.");
-      return;
-    }
     fileInputRef.current?.click();
   }
 
   async function handleImportFile(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = ""; // allow re-selecting the same file later
-    if (!file || !apiKey) return;
+    const files = e.target.files ? Array.from(e.target.files) : [];
+    e.target.value = ""; // allow re-selecting the same files later
+    if (files.length === 0) return;
     setDataErr(false);
     setDataMsg("");
     setProgress({ done: 0, total: 0, current: "" });
     try {
-      const summary = await importLibrary(file, apiKey, setProgress);
+      const summary = await importLibrary(files, apiKey, setProgress);
       await refresh();
       const parts = [`Imported ${summary.imported}`];
       if (summary.skipped) parts.push(`skipped ${summary.skipped}`);
@@ -280,6 +295,22 @@ export function SettingsModal() {
               ))}
             </div>
           </div>
+
+          <div className="flex items-center justify-between gap-3">
+            <span className="text-[12px] text-white/80">Streaming region</span>
+            <select
+              aria-label="Streaming region"
+              value={watchRegion}
+              onChange={(e) => setWatchRegion(e.target.value)}
+              className="select-pill"
+            >
+              {WATCH_REGIONS.map((r) => (
+                <option key={r.code} value={r.code} className="bg-ink-900 text-white">
+                  {r.name}
+                </option>
+              ))}
+            </select>
+          </div>
         </div>
 
         <>
@@ -287,14 +318,15 @@ export function SettingsModal() {
 
             <label className="mb-1 block text-[13px] font-medium text-white/90">Data</label>
             <p className="mb-3 text-[12px] leading-relaxed text-zinc-400">
-              Back up your library to a CSV file, or import from a CSV — including a Letterboxd
-              export. Imported titles are matched and enriched via TMDB.
+              Export CSV or a lossless JSON backup, or import CSV files (incl. Letterboxd) and
+              JSON backups. JSON restores instantly without TMDB lookups.
             </p>
 
             <input
               ref={fileInputRef}
               type="file"
-              accept=".csv,text/csv"
+              multiple
+              accept=".csv,text/csv,.json,application/json"
               className="hidden"
               onChange={handleImportFile}
             />
@@ -316,12 +348,15 @@ export function SettingsModal() {
           </div>
         ) : (
           <div className="space-y-2">
-            <div className="flex gap-2">
+            <div className="flex flex-wrap gap-2">
               <button onClick={handleExport} className="btn btn-secondary btn-md flex-1">
                 Export CSV
               </button>
-              <button onClick={handleImportClick} className="btn btn-secondary btn-md flex-1">
-                Import CSV
+              <button onClick={handleExportJson} className="btn btn-secondary btn-md flex-1">
+                Backup JSON
+              </button>
+              <button onClick={handleImportClick} className="btn btn-primary btn-md flex-1">
+                Import CSV / JSON
               </button>
             </div>
             {guest && movies.length > 0 && (

@@ -122,6 +122,7 @@ interface AppState {
   layout: LibraryLayout;
   gridSize: GridSize;
   sortBy: LibrarySort;
+  watchRegion: string;
 
   // lifecycle
   init: () => Promise<void>;
@@ -175,11 +176,15 @@ interface AppState {
   setLayout: (layout: LibraryLayout) => void;
   setGridSize: (size: GridSize) => void;
   setSortBy: (sort: LibrarySort) => void;
+  setWatchRegion: (region: string) => void;
 
   // data mutations
   addMovie: (details: TmdbMovieDetails, status: WatchStatus) => Promise<void>;
   addMovieById: (tmdbId: number, status: WatchStatus) => Promise<void>;
   setStatus: (id: number, status: WatchStatus) => Promise<void>;
+  batchSetStatus: (ids: number[], status: WatchStatus) => Promise<void>;
+  batchAddTag: (ids: number[], tag: string) => Promise<void>;
+  batchRemoveMovies: (ids: number[]) => Promise<void>;
   setRating: (id: number, rating: number | null) => Promise<void>;
   setNotes: (id: number, notes: string | null) => Promise<void>;
   setRewatchCount: (id: number, count: number) => Promise<void>;
@@ -226,6 +231,7 @@ export const useAppStore = create<AppState>((set, get) => ({
   layout: "grid",
   gridSize: "medium",
   sortBy: "recent",
+  watchRegion: "US",
 
   showToast: (message, opts) => {
     if (toastTimer != null) {
@@ -275,6 +281,7 @@ export const useAppStore = create<AppState>((set, get) => ({
         layout: prefs.layout,
         gridSize: prefs.gridSize,
         sortBy: prefs.sortBy,
+        watchRegion: prefs.watchRegion,
         view: initialRoute.view,
         activeTab: initialRoute.tab,
         libraryFilter: initialRoute.q,
@@ -558,6 +565,10 @@ export const useAppStore = create<AppState>((set, get) => ({
     set({ sortBy });
     void setDisplayPrefs({ sortBy });
   },
+  setWatchRegion: (watchRegion) => {
+    set({ watchRegion });
+    void setDisplayPrefs({ watchRegion });
+  },
 
   addMovie: async (details, status) => {
     await db.addMovie(details, status);
@@ -587,6 +598,52 @@ export const useAppStore = create<AppState>((set, get) => ({
   setStatus: async (id, status) => {
     await db.updateStatus(id, status);
     await get().refresh();
+  },
+
+  batchSetStatus: async (ids, status) => {
+    if (ids.length === 0) return;
+    await Promise.all(ids.map((id) => db.updateStatus(id, status)));
+    await get().refresh();
+    get().showToast(`Updated ${ids.length} ${ids.length === 1 ? "film" : "films"} to ${STATUS_LABELS[status]}`);
+  },
+
+  batchAddTag: async (ids, rawTag) => {
+    const clean = rawTag.trim();
+    if (!clean || ids.length === 0) return;
+    const byId = new Map(get().movies.map((m) => [m.tmdb_id, m]));
+    await Promise.all(
+      ids.map((id) => {
+        const movie = byId.get(id);
+        if (!movie) return Promise.resolve();
+        if (movie.tags.some((t) => t.toLowerCase() === clean.toLowerCase())) return Promise.resolve();
+        return db.updateTags(id, [...movie.tags, clean]);
+      }),
+    );
+    await get().refresh();
+    get().showToast(`Tagged ${ids.length} ${ids.length === 1 ? "film" : "films"} with #${clean}`);
+  },
+
+  batchRemoveMovies: async (ids) => {
+    if (ids.length === 0) return;
+    const snapshots = get().movies.filter((m) => ids.includes(m.tmdb_id));
+    await Promise.all(ids.map((id) => db.deleteMovie(id)));
+    await get().refresh();
+    if (snapshots.length > 0) {
+      get().showToast(`Removed ${snapshots.length} ${snapshots.length === 1 ? "film" : "films"}`, {
+        durationMs: 5000,
+        actionLabel: "Undo",
+        onAction: () => {
+          void Promise.all(snapshots.map((m) => db.restoreMovie(m)))
+            .then(() => get().refresh())
+            .then(() => get().showToast(`Restored ${snapshots.length} films`))
+            .catch((e) =>
+              get().showToast(e instanceof Error ? e.message : "Could not restore films.", {
+                tone: "error",
+              }),
+            );
+        },
+      });
+    }
   },
 
   setRating: async (id, rating) => {
