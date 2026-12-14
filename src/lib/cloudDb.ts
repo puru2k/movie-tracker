@@ -235,3 +235,17 @@ export async function importGuestMovies(guestMovies: MovieView[]): Promise<numbe
   if (error) throw new Error(error.message);
   return toInsert.length;
 }
+
+/** Permanently delete the signed-in user's cloud rows and Supabase auth account. */
+export async function deleteOwnAccount(): Promise<void> {
+  const db = requireClient();
+  const { error } = await db.rpc("delete_own_account");
+  if (error) {
+    if (error.code === "PGRST202" || error.code === "42883" || error.message.includes("delete_own_account")) {
+      throw new Error(
+        "Backend deletion function is not installed yet — run the latest supabase/schema.sql in your Supabase SQL Editor.",
+      );
+    }
+    throw new Error(error.message);
+  }
+}

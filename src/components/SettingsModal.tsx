@@ -28,6 +28,7 @@ export function SettingsModal() {
   const guest = useAppStore((s) => s.guest);
   const userEmail = useAppStore((s) => s.userEmail);
   const signOut = useAppStore((s) => s.signOut);
+  const deleteAccount = useAppStore((s) => s.deleteAccount);
   const openSignIn = useAppStore((s) => s.openSignIn);
 
   const [value, setValue] = useState(apiKey ?? "");
@@ -37,6 +38,9 @@ export function SettingsModal() {
   const [dataMsg, setDataMsg] = useState("");
   const [dataErr, setDataErr] = useState(false);
   const [confirmClear, setConfirmClear] = useState(false);
+  const [confirmDeleteAccount, setConfirmDeleteAccount] = useState(false);
+  const [deletingAccount, setDeletingAccount] = useState(false);
+  const [accountErr, setAccountErr] = useState("");
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -170,13 +174,68 @@ export function SettingsModal() {
               </>
             ) : (
               <>
-                <p className="mb-3 text-[12px] leading-relaxed text-ink-600">
-                  Signed in as <span className="text-white/80">{userEmail ?? "—"}</span>. Your
+                <p className="mb-3 text-[12px] leading-relaxed text-zinc-400">
+                  Signed in as <span className="text-zinc-100">{userEmail ?? "—"}</span>. Your
                   library is stored in your account and syncs across devices.
                 </p>
-                <button onClick={() => void signOut()} className="btn btn-secondary btn-md">
-                  Sign out
-                </button>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <button onClick={() => void signOut()} className="btn btn-secondary btn-md">
+                    Sign out
+                  </button>
+
+                  {confirmDeleteAccount ? (
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="text-[11.5px] text-rose-300">
+                        Delete account &amp; cloud data?
+                      </span>
+                      <button
+                        type="button"
+                        disabled={deletingAccount}
+                        onClick={() => {
+                          setConfirmDeleteAccount(false);
+                          setAccountErr("");
+                        }}
+                        className="text-[11.5px] text-zinc-400 hover:text-white"
+                      >
+                        Cancel
+                      </button>
+                      <button
+                        type="button"
+                        disabled={deletingAccount}
+                        onClick={() => {
+                          setDeletingAccount(true);
+                          setAccountErr("");
+                          void deleteAccount()
+                            .catch((e) => {
+                              setAccountErr(
+                                e instanceof Error ? e.message : "Could not delete account.",
+                              );
+                            })
+                            .finally(() => {
+                              setDeletingAccount(false);
+                            });
+                        }}
+                        className="rounded-md bg-rose-600 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-rose-500 disabled:opacity-50"
+                      >
+                        {deletingAccount ? "Deleting…" : "Confirm delete"}
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAccountErr("");
+                        setConfirmDeleteAccount(true);
+                      }}
+                      className="text-[11.5px] text-rose-400 transition hover:text-rose-300"
+                    >
+                      Delete account
+                    </button>
+                  )}
+                </div>
+                {accountErr && (
+                  <p className="mt-2 text-[12px] leading-relaxed text-rose-400">{accountErr}</p>
+                )}
               </>
             )}
             <div className="my-5 h-px bg-white/[0.06]" />

@@ -56,7 +56,7 @@ VITE_TMDB_API_KEY=your-tmdb-v3-api-key
 ### Setting up Supabase (accounts)
 
 1. Sign up at [supabase.com](https://supabase.com) and create a project.
-2. In the **SQL Editor**, paste and run [`supabase/schema.sql`](supabase/schema.sql). This creates the `movies` table and Row-Level Security policies so users can only see their own rows.
+2. In the **SQL Editor**, paste and run [`supabase/schema.sql`](supabase/schema.sql). This creates the `movies` table, Row-Level Security policies so users can only see their own rows, and the `delete_own_account()` RPC for self-service backend account deletion.
 3. Under **Authentication → Providers**, keep Email enabled. To email users a confirmation and password-reset links, make sure email is configured (Supabase's built-in email works for testing; add SMTP for production volume).
 4. Under **Authentication → URL Configuration**, add your site URL (e.g. your Pages URL) as a **Site URL** and **Redirect URL** so confirmation and password-reset links return to the app.
 5. From **Settings → API**, copy the **Project URL** and the **anon public** key into `.env`.

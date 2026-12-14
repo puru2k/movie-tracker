@@ -149,6 +149,7 @@ interface AppState {
   signIn: (email: string, password: string) => Promise<void>;
   signUp: (email: string, password: string) => Promise<void>;
   signOut: () => Promise<void>;
+  deleteAccount: () => Promise<void>;
   continueAsGuest: (preserveTab?: boolean) => Promise<void>;
   openSignIn: () => void;
   cancelSignIn: () => void;
@@ -398,6 +399,16 @@ export const useAppStore = create<AppState>((set, get) => ({
   signOut: async () => {
     if (!supabase) return;
     await supabase.auth.signOut();
+  },
+
+  deleteAccount: async () => {
+    if (!supabase) return;
+    await cloudDb.deleteOwnAccount();
+    await supabase.auth.signOut({ scope: "local" }).catch(() => undefined);
+    set({ settingsOpen: false });
+    await get().continueAsGuest(true);
+    syncFromState(get());
+    get().showToast("Account and cloud library permanently deleted.");
   },
 
   resetPassword: async (email) => {
