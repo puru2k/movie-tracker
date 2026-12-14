@@ -1,0 +1,17 @@
+{
+  "name": "Movie Tracker",
+  "short_name": "Movie Tracker",
+  "description": "Track the movies you watch, rate them, log your diary, and explore cinema.",
+  "start_url": ".",
+  "display": "standalone",
+  "background_color": "#09090b",
+  "theme_color": "#09090b",
+  "icons": [
+    {
+      "src": "favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}
