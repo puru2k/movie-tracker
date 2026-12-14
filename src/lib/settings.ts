@@ -1,4 +1,4 @@
-import type { GridSize, LibraryLayout } from "../types";
+import type { GridSize, LibraryLayout, LibrarySort } from "../types";
 
 /**
  * Local, per-device settings persisted in the browser's localStorage:
@@ -8,13 +8,15 @@ import type { GridSize, LibraryLayout } from "../types";
 const KEY_TMDB = "movietracker.tmdb_api_key";
 const KEY_LAYOUT = "movietracker.library_layout";
 const KEY_GRID = "movietracker.grid_size";
+const KEY_SORT = "movietracker.library_sort";
 
-export interface DisplayPrefs {
+interface DisplayPrefs {
   layout: LibraryLayout;
   gridSize: GridSize;
+  sortBy: LibrarySort;
 }
 
-const DEFAULT_PREFS: DisplayPrefs = { layout: "grid", gridSize: "medium" };
+const DEFAULT_PREFS: DisplayPrefs = { layout: "grid", gridSize: "medium", sortBy: "recent" };
 
 function read(key: string): string | null {
   try {
@@ -49,14 +51,16 @@ export async function clearApiKey(): Promise<void> {
   }
 }
 
-/** Display preferences (layout + grid density). Falls back to defaults. */
+/** Display preferences (layout, grid density, library sort). Falls back to defaults. */
 export async function getDisplayPrefs(): Promise<DisplayPrefs> {
   const layout = (read(KEY_LAYOUT) as LibraryLayout | null) ?? DEFAULT_PREFS.layout;
   const gridSize = (read(KEY_GRID) as GridSize | null) ?? DEFAULT_PREFS.gridSize;
-  return { layout, gridSize };
+  const sortBy = (read(KEY_SORT) as LibrarySort | null) ?? DEFAULT_PREFS.sortBy;
+  return { layout, gridSize, sortBy };
 }
 
 export async function setDisplayPrefs(prefs: Partial<DisplayPrefs>): Promise<void> {
   if (prefs.layout) write(KEY_LAYOUT, prefs.layout);
   if (prefs.gridSize) write(KEY_GRID, prefs.gridSize);
+  if (prefs.sortBy) write(KEY_SORT, prefs.sortBy);
 }

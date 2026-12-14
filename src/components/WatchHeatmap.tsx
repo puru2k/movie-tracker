@@ -18,10 +18,10 @@ function level(count: number, max: number): number {
 
 const LEVEL_BG = [
   "bg-white/[0.05]",
-  "bg-brand/30",
-  "bg-brand/50",
-  "bg-brand/75",
-  "bg-brand",
+  "bg-emerald-500/25",
+  "bg-emerald-500/45",
+  "bg-emerald-500/75",
+  "bg-emerald-400",
 ];
 
 export function WatchHeatmap({
@@ -39,7 +39,6 @@ export function WatchHeatmap({
     return cols;
   }, [days]);
 
-  // Month labels: show a label above the first week whose month differs from the previous.
   const monthLabels = useMemo(() => {
     let prev = -1;
     return weeks.map((w) => {
@@ -60,7 +59,7 @@ export function WatchHeatmap({
         <div className="inline-flex flex-col gap-1">
           <div className="flex gap-[3px] pl-0.5">
             {monthLabels.map((label, i) => (
-              <div key={i} className="w-[11px] text-[8px] leading-none text-ink-600">
+              <div key={i} className="w-[11px] text-[8.5px] leading-none text-zinc-500">
                 {label}
               </div>
             ))}
@@ -80,7 +79,7 @@ export function WatchHeatmap({
           </div>
         </div>
       </div>
-      <div className="mt-2 flex items-center justify-between text-[11px] text-ink-600">
+      <div className="mt-2 flex items-center justify-between text-[11px] text-zinc-500">
         <span>{total} viewings logged in the last year</span>
         <div className="flex items-center gap-1">
           <span className="mr-1">Less</span>

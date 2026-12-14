@@ -1,26 +1,29 @@
 @import "tailwindcss";
 
 @theme {
-  /* Neutral macOS-style dark grays (cool, restrained) */
-  --color-ink-950: #1c1c1e;
-  --color-ink-900: #232325;
-  --color-ink-850: #2a2a2d;
-  --color-ink-800: #323236;
-  --color-ink-750: #3a3a3f;
-  --color-ink-700: #48484d;
-  --color-ink-600: #8e8e93;
-  --color-ink-500: #aeaeb2;
-  /* System accents */
-  --color-accent: #ffd60a;
-  --color-accent-soft: #ffd60a29;
-  --color-brand: #0a84ff;
-  --color-brand-strong: #3b9bff;
+  /* Architectural matte charcoal palette */
+  --color-ink-950: #09090b;
+  --color-ink-900: #0f0f12;
+  --color-ink-850: #141418;
+  --color-ink-800: #1c1c21;
+  --color-ink-750: #232329;
+  --color-ink-700: #2e2e36;
+  --color-ink-600: #71717a;
+  --color-ink-500: #a1a1aa;
+
+  /* Restrained editorial accents */
+  --color-accent: #f5c518;
+  --color-accent-soft: #f5c51822;
+  --color-brand: #e4e4e7;
+  --color-brand-strong: #ffffff;
+
   /* Semantic */
-  --color-positive: #30d158;
-  --color-danger: #ff453a;
+  --color-positive: #16a34a;
+  --color-danger: #e11d48;
 
   /* Motion */
-  --ease-out-quint: cubic-bezier(0.22, 1, 0.36, 1);
+  --ease-ui: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
 :root {
@@ -36,11 +39,11 @@ body,
 
 body {
   background: var(--color-ink-950);
-  color: #f2f2f7;
-  font-family: -apple-system, BlinkMacSystemFont, "SF Pro Text", "SF Pro Display",
-    "Inter", "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
-  font-feature-settings: "ss01", "cv01";
-  letter-spacing: -0.01em;
+  color: #f4f4f5;
+  font-family: "Inter", -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI",
+    Roboto, Helvetica, Arial, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  letter-spacing: -0.011em;
   -webkit-font-smoothing: antialiased;
   text-rendering: optimizeLegibility;
   overflow: hidden;
@@ -50,17 +53,17 @@ body {
 @layer base {
   button:not(:disabled),
   [role="button"]:not(:disabled),
-  label:has(> input[type="checkbox"]) {
+  label:has(> input[type="checkbox"]),
+  select:not(:disabled) {
     cursor: pointer;
   }
 
-  /* One consistent, on-brand focus ring for keyboard users everywhere. */
   :focus-visible {
-    outline: 2px solid color-mix(in srgb, var(--color-brand) 75%, transparent);
+    outline: 1.5px solid rgba(244, 244, 245, 0.7);
     outline-offset: 2px;
     border-radius: 6px;
   }
-  /* Inputs manage their own focus ring, so drop the outline there. */
+
   input:focus-visible,
   textarea:focus-visible,
   select:focus-visible {
@@ -68,7 +71,7 @@ body {
   }
 
   ::selection {
-    background: color-mix(in srgb, var(--color-brand) 35%, transparent);
+    background: rgba(245, 197, 24, 0.25);
     color: #fff;
   }
 
@@ -77,13 +80,14 @@ body {
     user-select: none;
   }
 
-  /* Touch/mobile ergonomics */
   html {
     -webkit-text-size-adjust: 100%;
   }
+
   body {
     -webkit-tap-highlight-color: transparent;
   }
+
   .overflow-y-auto,
   .overflow-x-auto {
     -webkit-overflow-scrolling: touch;
@@ -92,127 +96,149 @@ body {
 
 /* ---- Design-system components ------------------------------------------ */
 @layer components {
-  /* Buttons: one base + intent + size modifiers */
   .btn {
     @apply inline-flex select-none items-center justify-center gap-1.5 rounded-lg text-[13px]
-      font-medium leading-none transition duration-150 active:scale-[0.97]
-      disabled:pointer-events-none disabled:opacity-50;
+      font-medium leading-none transition duration-150
+      active:scale-[0.98] disabled:pointer-events-none disabled:opacity-40;
   }
   .btn-primary {
-    @apply bg-brand text-white shadow-sm hover:bg-brand-strong;
+    @apply bg-[#f4f4f5] text-[#09090b] font-semibold hover:bg-white;
   }
   .btn-positive {
-    @apply bg-positive text-white shadow-sm hover:brightness-110;
+    @apply bg-emerald-600 text-white hover:bg-emerald-500;
   }
   .btn-secondary {
-    @apply bg-white/[0.07] text-white/90 ring-1 ring-inset ring-white/[0.08]
-      hover:bg-white/[0.12] hover:text-white;
+    @apply bg-white/[0.06] text-zinc-200 ring-1 ring-inset ring-white/[0.09]
+      hover:bg-white/[0.1] hover:text-white;
   }
   .btn-ghost {
-    @apply text-ink-600 hover:bg-white/[0.06] hover:text-white;
+    @apply text-zinc-400 hover:bg-white/[0.06] hover:text-zinc-100;
   }
   .btn-danger {
-    @apply text-danger hover:bg-red-500/10;
-  }
-  .btn-xs {
-    @apply h-7 gap-1 px-2.5 text-[12px];
+    @apply text-rose-400 hover:bg-rose-500/10 hover:text-rose-300;
   }
   .btn-sm {
     @apply h-8 px-3;
   }
   .btn-md {
-    @apply h-9 px-4;
+    @apply h-9 px-3.5;
   }
   .btn-lg {
-    @apply h-10 w-full px-4 text-[14px];
+    @apply h-10 w-full px-4 text-[13.5px];
   }
-  /* Square icon buttons */
+
   .icon-btn {
-    @apply inline-flex items-center justify-center rounded-lg text-ink-600 transition
-      hover:bg-white/[0.08] hover:text-white active:scale-95;
+    @apply inline-flex items-center justify-center rounded-lg text-zinc-400 transition duration-150
+      hover:bg-white/[0.07] hover:text-zinc-100 active:scale-95;
   }
-  /* Icon button that floats over media (poster/backdrop) */
+
   .icon-btn-glass {
-    @apply inline-flex items-center justify-center rounded-lg bg-black/45 p-1.5 text-white/85
-      backdrop-blur transition hover:bg-black/65 hover:text-white active:scale-95;
+    @apply inline-flex items-center justify-center rounded-lg bg-black/60 p-1.5 text-zinc-200
+      ring-1 ring-white/15 backdrop-blur-md transition duration-150
+      hover:bg-black/80 hover:text-white active:scale-95;
   }
 
   /* Form controls */
   .field {
-    @apply w-full rounded-lg bg-ink-950 px-3 py-2 text-[13px] text-white outline-none
-      ring-1 ring-white/[0.1] transition placeholder:text-ink-600
-      focus:ring-2 focus:ring-brand [color-scheme:dark];
+    @apply w-full rounded-lg bg-ink-950 px-3 py-2 text-[13px] text-zinc-100 outline-none
+      ring-1 ring-white/[0.1] transition duration-150 placeholder:text-zinc-500
+      focus:ring-white/35 [color-scheme:dark];
+  }
+
+  .select-pill {
+    @apply h-8 rounded-lg bg-ink-900 px-2.5 text-[12px] font-medium text-zinc-200
+      outline-none ring-1 ring-inset ring-white/[0.09] transition
+      hover:bg-ink-800 focus:ring-white/35 [color-scheme:dark];
   }
 
   /* Pills / chips */
   .chip {
-    @apply inline-flex items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-1 text-[11px]
-      text-white/75 transition hover:bg-white/[0.12] hover:text-white;
+    @apply inline-flex items-center gap-1 rounded-md bg-white/[0.04] px-2.5 py-1 text-[11.5px]
+      font-medium text-zinc-300 ring-1 ring-inset ring-white/[0.08] transition duration-150
+      hover:bg-white/[0.09] hover:text-white active:scale-[0.97];
   }
   .tag {
-    @apply inline-flex items-center rounded-full bg-white/[0.05] px-2 py-0.5 text-[11px] text-ink-500;
+    @apply inline-flex items-center rounded-md bg-white/[0.05] px-2 py-0.5 text-[11px]
+      text-zinc-400 ring-1 ring-inset ring-white/[0.06];
   }
   .tag-brand {
-    @apply inline-flex items-center rounded-full bg-brand/15 px-2 py-0.5 text-[11px] text-brand;
+    @apply inline-flex items-center rounded-md bg-white/[0.08] px-2 py-0.5 text-[11px]
+      font-medium text-zinc-200 ring-1 ring-inset ring-white/[0.1];
   }
   .badge-glass {
-    @apply inline-flex items-center gap-0.5 rounded-md bg-black/65 px-1.5 py-0.5 text-[11px]
-      font-semibold backdrop-blur-sm;
+    @apply inline-flex items-center gap-1 rounded-md bg-black/75 px-1.5 py-0.5 text-[10.5px]
+      font-semibold ring-1 ring-white/10 backdrop-blur-md;
   }
 
   /* Surfaces */
   .card {
-    @apply rounded-2xl bg-ink-850 ring-1 ring-white/[0.08];
+    @apply rounded-xl bg-ink-850 ring-1 ring-white/[0.08];
   }
   .inset-panel {
-    @apply rounded-xl bg-ink-900/60 ring-1 ring-white/[0.06];
-  }
-  .eyebrow {
-    @apply text-[11px] font-semibold uppercase tracking-wider text-ink-600;
+    @apply rounded-xl bg-ink-900/90 ring-1 ring-white/[0.07];
   }
   .field-label {
-    @apply mb-2 text-[11px] font-medium uppercase tracking-wide text-ink-600;
+    @apply mb-2 text-[11px] font-medium uppercase tracking-[0.05em] text-zinc-500;
   }
 
   /* Modals */
   .overlay {
-    @apply fixed inset-0 z-50 flex bg-black/60 p-4 backdrop-blur-sm;
-    animation: overlayIn 0.15s ease-out both;
+    @apply fixed inset-0 z-50 flex bg-black/75 p-3 backdrop-blur-sm sm:p-4;
+    animation: overlayIn 0.14s ease-out both;
   }
   .modal {
-    @apply w-full overflow-hidden rounded-2xl bg-ink-850 shadow-2xl shadow-black/50
+    @apply w-full overflow-hidden rounded-xl bg-ink-900
+      shadow-[0_24px_64px_rgba(0,0,0,0.75)]
       ring-1 ring-white/[0.1];
-    animation: modalIn 0.22s var(--ease-out-quint) both;
+    animation: modalIn 0.2s var(--ease-out-expo) both;
   }
 
-  /* Poster tiles — one consistent, delightful hover across the app */
+  /* Poster tiles — crisp hairline framing with subtle image scale */
   .poster {
-    @apply relative aspect-[2/3] w-full overflow-hidden rounded-xl bg-ink-800 ring-1
-      ring-white/[0.06] transition duration-200;
+    @apply relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-800
+      ring-1 ring-white/[0.08] transition duration-200;
   }
   .poster img {
-    @apply h-full w-full object-cover transition duration-300;
+    @apply h-full w-full object-cover transition-transform duration-300 ease-out;
   }
   .group:hover .poster,
-  .group:focus-visible .poster {
-    @apply shadow-lg shadow-black/50 ring-white/25;
+  .group:focus-within .poster {
+    @apply ring-white/25;
   }
   .group:hover .poster img {
-    transform: scale(1.04);
+    transform: scale(1.03);
   }
 
-  /* Quick-add overlays: reveal on hover for mouse users… */
+  /* Quick-add overlays: crisp reveal without layout shift */
   .hover-actions {
     opacity: 0;
-    transition: opacity 0.15s ease;
+    transition: opacity 0.14s ease;
   }
   .group:hover .hover-actions,
   .group:focus-within .hover-actions {
     opacity: 1;
   }
+
+  /* Subtle loading skeleton */
+  .skeleton {
+    @apply relative overflow-hidden bg-ink-800 ring-1 ring-white/[0.05];
+  }
+  .skeleton::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    transform: translateX(-100%);
+    background: linear-gradient(
+      90deg,
+      transparent,
+      rgba(255, 255, 255, 0.04),
+      transparent
+    );
+    animation: shimmer 1.6s infinite;
+  }
 }
 
-/* …but always visible on touch devices, which have no hover. */
+/* Always visible on touch devices */
 @media (hover: none), (pointer: coarse) {
   .hover-actions {
     opacity: 1 !important;
@@ -221,28 +247,40 @@ body {
 
 /* ---- Scrollbars --------------------------------------------------------- */
 ::-webkit-scrollbar {
-  width: 10px;
-  height: 10px;
+  width: 7px;
+  height: 7px;
 }
 ::-webkit-scrollbar-track {
   background: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background: var(--color-ink-700);
+  background: rgba(161, 161, 170, 0.16);
   border-radius: 999px;
-  border: 2px solid transparent;
-  background-clip: content-box;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background: var(--color-ink-600);
-  background-clip: content-box;
+  background: rgba(161, 161, 170, 0.32);
 }
 
-/* ---- Animations --------------------------------------------------------- */
+/* Slimmer auto-hiding horizontal scroll strips for poster rows */
+.scroll-row {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(161, 161, 170, 0.18) transparent;
+}
+.scroll-row::-webkit-scrollbar {
+  height: 5px;
+}
+.scroll-row::-webkit-scrollbar-thumb {
+  background: transparent;
+}
+.scroll-row:hover::-webkit-scrollbar-thumb {
+  background: rgba(161, 161, 170, 0.24);
+}
+
+/* ---- Crisp understated animations --------------------------------------- */
 @keyframes fadeIn {
   from {
     opacity: 0;
-    transform: translateY(6px);
+    transform: translateY(4px);
   }
   to {
     opacity: 1;
@@ -250,7 +288,7 @@ body {
   }
 }
 .animate-fade-in {
-  animation: fadeIn 0.18s ease-out both;
+  animation: fadeIn 0.18s var(--ease-ui) both;
 }
 
 @keyframes overlayIn {
@@ -262,21 +300,38 @@ body {
   }
 }
 .animate-overlay-in {
-  animation: overlayIn 0.15s ease-out both;
+  animation: overlayIn 0.14s ease-out both;
 }
 
 @keyframes modalIn {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(6px) scale(0.985);
   }
   to {
     opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
-.animate-modal-in {
-  animation: modalIn 0.22s var(--ease-out-quint) both;
+
+@keyframes toastIn {
+  from {
+    opacity: 0;
+    transform: translate(-50%, 8px);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+}
+.animate-toast-in {
+  animation: toastIn 0.18s var(--ease-out-expo) both;
+}
+
+@keyframes shimmer {
+  100% {
+    transform: translateX(100%);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

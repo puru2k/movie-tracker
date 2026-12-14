@@ -9,15 +9,29 @@ const EXPORT_HEADERS = [
   "Status",
   "Rating",
   "Watched Date",
+  "Watch Dates",
   "Rewatches",
+  "Favorite",
   "Platform",
   "Tags",
+  "Review",
+  "Spoiler",
   "Notes",
   "TMDB ID",
 ];
 
 function statusLabel(status: WatchStatus): string {
-  return status === "to_watch" ? "To Watch" : status === "watching" ? "Watching" : "Watched";
+  switch (status) {
+    case "to_watch":
+      return "To Watch";
+    case "watching":
+      return "Watching";
+    case "dropped":
+      return "Dropped";
+    case "watched":
+    default:
+      return "Watched";
+  }
 }
 
 /** Export the whole library to a CSV file (browser download). Returns row count. */
@@ -27,10 +41,14 @@ export async function exportLibrary(movies: MovieView[]): Promise<number> {
     Year: m.release_date ? m.release_date.slice(0, 4) : "",
     Status: statusLabel(m.status),
     Rating: m.rating != null ? (m.rating / 2).toString() : "",
-    "Watched Date": m.watch_date ?? "",
+    "Watched Date": m.watch_date ?? m.watch_dates[m.watch_dates.length - 1] ?? "",
+    "Watch Dates": m.watch_dates.join("; "),
     Rewatches: m.rewatch_count,
+    Favorite: m.favorite === 1 ? "Yes" : "",
     Platform: m.platform ?? "",
     Tags: m.tags.join(", "),
+    Review: m.review ?? "",
+    Spoiler: m.spoiler === 1 ? "Yes" : "",
     Notes: m.notes ?? "",
     "TMDB ID": m.tmdb_id,
   }));
@@ -54,7 +72,7 @@ export interface ImportProgress {
   current: string;
 }
 
-export interface ImportSummary {
+interface ImportSummary {
   imported: number;
   skipped: number;
   failed: number;
@@ -75,6 +93,7 @@ function normalizeStatus(raw: string): WatchStatus {
   const s = raw.toLowerCase().replace(/[\s_-]/g, "");
   if (s === "towatch" || s === "watchlist" || s === "planned") return "to_watch";
   if (s === "watching" || s === "inprogress") return "watching";
+  if (s === "dropped" || s === "abandoned") return "dropped";
   return "watched";
 }
 
@@ -84,6 +103,10 @@ function normalizeRating(raw: string): number | null {
   if (!Number.isFinite(num) || num <= 0) return null;
   // Letterboxd and our export both use a 0-5 scale; store as 0-10 half-steps.
   return Math.max(1, Math.min(10, Math.round(num * 2)));
+}
+
+function normalizeBool(raw: string): boolean {
+  return /^(yes|true|1|y)$/i.test(raw.trim());
 }
 
 /**
@@ -118,12 +141,22 @@ export async function importLibrary(
     const status = normalizeStatus(pick(rec, ["Status"]));
     const rating = normalizeRating(pick(rec, ["Rating"]));
     const watchDate = pick(rec, ["Watched Date", "Date"]) || null;
+    const watchDatesRaw = pick(rec, ["Watch Dates"]);
+    const watchDates = watchDatesRaw
+      ? watchDatesRaw
+          .split(/[;,]/)
+          .map((d) => d.trim())
+          .filter(Boolean)
+      : watchDate
+        ? [watchDate]
+        : [];
     const rewatchRaw = pick(rec, ["Rewatches", "Rewatch"]);
     const rewatch = /^\d+$/.test(rewatchRaw)
       ? parseInt(rewatchRaw, 10)
       : /yes|true/i.test(rewatchRaw)
         ? 1
         : 0;
+    const favorite = normalizeBool(pick(rec, ["Favorite", "Favourite"]));
     const platform = pick(rec, ["Platform"]) || null;
     const tagsRaw = pick(rec, ["Tags"]);
     const tags = tagsRaw
@@ -132,7 +165,9 @@ export async function importLibrary(
           .map((t) => t.trim())
           .filter(Boolean)
       : [];
-    const notes = pick(rec, ["Notes", "Review"]) || null;
+    const review = pick(rec, ["Review"]) || null;
+    const spoiler = normalizeBool(pick(rec, ["Spoiler"]));
+    const notes = pick(rec, ["Notes"]) || (!review ? null : null);
 
     try {
       let tmdbId: number | null = idRaw && /^\d+$/.test(idRaw) ? parseInt(idRaw, 10) : null;
@@ -152,10 +187,14 @@ export async function importLibrary(
       const details = await getMovieDetails(tmdbId, apiKey);
       await db.addMovie(details, status);
       if (rating != null) await db.updateRating(tmdbId, rating);
-      if (watchDate) await db.updateWatchDate(tmdbId, watchDate);
+      if (watchDates.length) await db.updateWatchDates(tmdbId, watchDates);
+      else if (watchDate) await db.updateWatchDate(tmdbId, watchDate);
       if (rewatch > 0) await db.updateRewatchCount(tmdbId, rewatch);
+      if (favorite) await db.updateFavorite(tmdbId, true);
       if (platform) await db.updatePlatform(tmdbId, platform);
       if (tags.length) await db.updateTags(tmdbId, tags);
+      if (review) await db.updateReview(tmdbId, review);
+      if (spoiler) await db.updateSpoiler(tmdbId, true);
       if (notes) await db.updateNotes(tmdbId, notes);
       imported++;
     } catch {

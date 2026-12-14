@@ -143,3 +143,17 @@ export async function updateSpoiler(tmdbId: number, spoiler: boolean): Promise<v
 export async function deleteMovie(tmdbId: number): Promise<void> {
   save(load().filter((m) => m.tmdb_id !== tmdbId));
 }
+
+export async function restoreMovie(movie: MovieView): Promise<void> {
+  const rows = load().filter((m) => m.tmdb_id !== movie.tmdb_id);
+  rows.push({ ...movie, updated_at: now() });
+  save(rows);
+}
+
+export async function clearMovies(): Promise<void> {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    /* ignore */
+  }
+}

@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "../store/useAppStore";
-import { getMovieDetails, searchMovies, tmdbImage } from "../lib/tmdb";
+import { searchMoviesPaged, tmdbImage } from "../lib/tmdb";
+import { releaseYear } from "../lib/format";
+import { buildHref, handleLinkClick } from "../lib/routes";
+import { usePagedSearch } from "../lib/usePagedSearch";
 import { STATUS_LABELS, type WatchStatus } from "../types";
 import {
   BookmarkIcon,
@@ -10,9 +12,9 @@ import {
   EyeIcon,
   FilmIcon,
   SearchIcon,
+  SlidersIcon,
 } from "./Icons";
 
-// Statuses you can add a brand-new movie into (excludes "dropped").
 const ADD_STATUSES: WatchStatus[] = ["to_watch", "watching", "watched"];
 
 const STATUS_BTN: Record<string, typeof BookmarkIcon> = {
@@ -35,7 +37,9 @@ export function SearchModal() {
   const close = useAppStore((s) => s.closeSearch);
   const apiKey = useAppStore((s) => s.apiKey);
   const openSettings = useAppStore((s) => s.openSettings);
-  const addMovie = useAppStore((s) => s.addMovie);
+  const openAdvanced = useAppStore((s) => s.openAdvanced);
+  const addMovieById = useAppStore((s) => s.addMovieById);
+  const selectMovie = useAppStore((s) => s.selectMovie);
   const movies = useAppStore((s) => s.movies);
 
   const savedIds = useMemo(() => new Set(movies.map((m) => m.tmdb_id)), [movies]);
@@ -51,21 +55,19 @@ export function SearchModal() {
     }
   }, [open]);
 
-  const { data: results = [], isFetching, error } = useQuery({
-    queryKey: ["search", debouncedQuery],
-    queryFn: () => searchMovies(debouncedQuery, apiKey!),
-    enabled: open && Boolean(apiKey) && debouncedQuery.trim().length > 0,
-    staleTime: 60_000,
-  });
+  const { results, isFetching, error, hasMore, loadingMore, loadMore } = usePagedSearch(
+    ["search", debouncedQuery],
+    open && Boolean(apiKey) && debouncedQuery.trim().length > 0,
+    (page) => searchMoviesPaged(debouncedQuery, apiKey!, page),
+    60_000,
+  );
 
   if (!open) return null;
 
   async function handleAdd(id: number, status: WatchStatus) {
-    if (!apiKey) return;
     setAddingId(id);
     try {
-      const details = await getMovieDetails(id, apiKey);
-      await addMovie(details, status);
+      await addMovieById(id, status);
     } finally {
       setAddingId(null);
     }
@@ -74,19 +76,19 @@ export function SearchModal() {
   return (
     <div className="overlay items-start justify-center" onMouseDown={close}>
       <div
-        className="modal mt-[8vh] flex max-h-[80vh] max-w-2xl flex-col"
+        className="modal mt-[6vh] flex max-h-[82vh] max-w-2xl flex-col sm:mt-[8vh]"
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3">
-          <SearchIcon width={20} height={20} className="text-ink-600" />
+        <div className="flex items-center gap-3 border-b border-white/[0.08] px-4 py-3.5">
+          <SearchIcon width={18} height={18} className="shrink-0 text-zinc-500" />
           <input
             autoFocus
             value={query}
             onChange={(e) => setQuery(e.target.value)}
-            placeholder="Search for a movie…"
-            className="flex-1 bg-transparent text-base text-white outline-none placeholder:text-ink-600"
+            placeholder="Search movies on TMDB…"
+            className="flex-1 bg-transparent text-[15px] text-zinc-100 outline-none placeholder:text-zinc-500"
           />
-          <button onClick={close} className="icon-btn p-1.5">
+          <button onClick={close} aria-label="Close" className="icon-btn p-1.5">
             <CloseIcon width={18} height={18} />
           </button>
         </div>
@@ -94,86 +96,146 @@ export function SearchModal() {
         <div className="min-h-0 flex-1 overflow-y-auto">
           {!apiKey ? (
             <div className="flex flex-col items-center gap-3 px-6 py-16 text-center">
-              <p className="text-sm text-ink-600">
+              <p className="text-sm text-zinc-400">
                 Add your free TMDB API key to search for movies.
               </p>
-              <button onClick={openSettings} className="btn btn-primary btn-md">
+              <button
+                onClick={() => {
+                  close();
+                  openSettings();
+                }}
+                className="btn btn-primary btn-md"
+              >
                 Open Settings
               </button>
             </div>
           ) : error ? (
-            <div className="px-6 py-16 text-center text-sm text-red-400">
+            <div className="px-6 py-16 text-center text-sm text-rose-400">
               {error instanceof Error ? error.message : "Search failed."}
             </div>
           ) : debouncedQuery.trim().length === 0 ? (
-            <div className="px-6 py-16 text-center text-sm text-ink-600">
-              Start typing to search TMDB.
+            <div className="flex flex-col items-center gap-3 px-6 py-16 text-center text-sm text-zinc-500">
+              <span>Start typing to search TMDB by title.</span>
+              <button
+                type="button"
+                onClick={() => {
+                  close();
+                  openAdvanced();
+                }}
+                className="btn btn-ghost btn-sm text-xs text-zinc-300"
+              >
+                <SlidersIcon width={13} height={13} className="text-accent" />
+                Or filter by genre, person, year & rating
+              </button>
             </div>
           ) : isFetching && results.length === 0 ? (
-            <div className="px-6 py-16 text-center text-sm text-ink-600">Searching…</div>
+            <div className="space-y-3 p-4">
+              {Array.from({ length: 4 }).map((_, i) => (
+                <div key={i} className="flex gap-3">
+                  <div className="h-[84px] w-14 shrink-0 rounded-lg skeleton" />
+                  <div className="flex-1 space-y-2 py-1">
+                    <div className="h-3.5 w-1/2 rounded skeleton" />
+                    <div className="h-3 w-4/5 rounded skeleton" />
+                    <div className="h-6 w-48 rounded-md skeleton" />
+                  </div>
+                </div>
+              ))}
+            </div>
           ) : results.length === 0 ? (
-            <div className="px-6 py-16 text-center text-sm text-ink-600">
+            <div className="px-6 py-16 text-center text-sm text-zinc-500">
               No results for “{debouncedQuery}”.
             </div>
           ) : (
-            <ul className="divide-y divide-white/5">
-              {results.map((r) => {
-                const poster = tmdbImage(r.poster_path, "w185");
-                const saved = savedIds.has(r.id);
-                const busy = addingId === r.id;
-                return (
-                  <li key={r.id} className="flex gap-3 px-4 py-3">
-                    <div className="h-[84px] w-14 shrink-0 overflow-hidden rounded-md bg-ink-800">
-                      {poster ? (
-                        <img src={poster} alt={r.title} className="h-full w-full object-cover" />
-                      ) : (
-                        <div className="flex h-full w-full items-center justify-center text-ink-600">
-                          <FilmIcon width={20} height={20} />
-                        </div>
-                      )}
-                    </div>
-
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-baseline gap-2">
-                        <span className="truncate text-sm font-medium text-white/90">
-                          {r.title}
-                        </span>
-                        <span className="text-xs text-ink-600">
-                          {r.release_date ? r.release_date.slice(0, 4) : ""}
-                        </span>
-                      </div>
-                      <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-ink-600">
-                        {r.overview || "No description available."}
-                      </p>
-
-                      <div className="mt-2 flex items-center gap-1.5">
-                        {saved ? (
-                          <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2 py-1 text-[11px] font-medium text-emerald-400">
-                            <CheckIcon width={12} height={12} /> In library
-                          </span>
-                        ) : (
-                          ADD_STATUSES.map((status) => {
-                            const Icon = STATUS_BTN[status];
-                            return (
-                              <button
-                                key={status}
-                                disabled={busy}
-                                onClick={() => handleAdd(r.id, status)}
-                                className="inline-flex items-center gap-1 rounded-md bg-white/5 px-2 py-1 text-[11px] font-medium text-ink-600 transition hover:bg-brand/20 hover:text-white disabled:opacity-50"
-                              >
-                                <Icon width={12} height={12} />
-                                {STATUS_LABELS[status]}
-                              </button>
-                            );
+            <>
+              <ul className="divide-y divide-white/[0.06]">
+                {results.map((r) => {
+                  const poster = tmdbImage(r.poster_path, "w185");
+                  const saved = savedIds.has(r.id);
+                  const busy = addingId === r.id;
+                  return (
+                    <li key={r.id} className="flex gap-3.5 px-4 py-3 transition hover:bg-white/[0.02]">
+                      <a
+                        href={buildHref({ movieId: r.id })}
+                        onClick={(e) =>
+                          handleLinkClick(e, () => {
+                            close();
+                            selectMovie(r.id);
                           })
+                        }
+                        className="h-[84px] w-14 shrink-0 overflow-hidden rounded-lg bg-ink-800 ring-1 ring-white/[0.08] transition hover:ring-white/25"
+                      >
+                        {poster ? (
+                          <img src={poster} alt={r.title} className="h-full w-full object-cover" />
+                        ) : (
+                          <div className="flex h-full w-full items-center justify-center text-zinc-600">
+                            <FilmIcon width={20} height={20} />
+                          </div>
                         )}
-                        {busy && <span className="text-[11px] text-ink-600">Adding…</span>}
+                      </a>
+
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-baseline gap-2">
+                          <a
+                            href={buildHref({ movieId: r.id })}
+                            onClick={(e) =>
+                              handleLinkClick(e, () => {
+                                close();
+                                selectMovie(r.id);
+                              })
+                            }
+                            className="truncate text-left text-sm font-semibold text-zinc-100 no-underline transition hover:text-white hover:underline"
+                          >
+                            {r.title}
+                          </a>
+                          <span className="shrink-0 text-xs tabular-nums text-zinc-500">
+                            {releaseYear(r.release_date)}
+                          </span>
+                        </div>
+                        <p className="mt-0.5 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                          {r.overview || "No description available."}
+                        </p>
+
+                        <div className="mt-2.5 flex flex-wrap items-center gap-1.5">
+                          {saved ? (
+                            <span className="inline-flex items-center gap-1 rounded-md bg-emerald-500/15 px-2.5 py-1 text-[11px] font-medium text-emerald-400 ring-1 ring-inset ring-emerald-500/25">
+                              <CheckIcon width={12} height={12} /> In library
+                            </span>
+                          ) : (
+                            ADD_STATUSES.map((status) => {
+                              const Icon = STATUS_BTN[status];
+                              return (
+                                <button
+                                  key={status}
+                                  disabled={busy}
+                                  onClick={() => void handleAdd(r.id, status)}
+                                  className="inline-flex items-center gap-1 rounded-md bg-white/[0.06] px-2.5 py-1 text-[11px] font-medium text-zinc-300 ring-1 ring-inset ring-white/[0.08] transition hover:bg-white/[0.12] hover:text-white active:scale-95 disabled:opacity-50"
+                                >
+                                  <Icon width={12} height={12} />
+                                  {STATUS_LABELS[status]}
+                                </button>
+                              );
+                            })
+                          )}
+                          {busy && <span className="text-[11px] text-zinc-500">Adding…</span>}
+                        </div>
                       </div>
-                    </div>
-                  </li>
-                );
-              })}
-            </ul>
+                    </li>
+                  );
+                })}
+              </ul>
+              {hasMore && (
+                <div className="border-t border-white/[0.06] p-3 text-center">
+                  <button
+                    type="button"
+                    disabled={loadingMore}
+                    onClick={() => void loadMore()}
+                    className="btn btn-secondary btn-sm"
+                  >
+                    {loadingMore ? "Loading…" : "Load more results"}
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </div>

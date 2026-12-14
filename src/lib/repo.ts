@@ -7,7 +7,7 @@ import * as localDb from "./localDb";
  * (localStorage) or sign in for cloud sync (Supabase). The mode is chosen at
  * runtime, so every call dispatches lazily to the active backend.
  */
-export type RepoMode = "cloud" | "local";
+type RepoMode = "cloud" | "local";
 
 /** True when a Supabase backend is configured, i.e. accounts are possible. */
 export const cloudAvailable = supabaseEnabled;
@@ -16,10 +16,6 @@ let mode: RepoMode = "local";
 
 export function setRepoMode(m: RepoMode): void {
   mode = m;
-}
-
-export function getRepoMode(): RepoMode {
-  return mode;
 }
 
 function impl() {
@@ -52,3 +48,4 @@ export const updateReview: typeof cloudDb.updateReview = (id, review) =>
 export const updateSpoiler: typeof cloudDb.updateSpoiler = (id, spoiler) =>
   impl().updateSpoiler(id, spoiler);
 export const deleteMovie: typeof cloudDb.deleteMovie = (id) => impl().deleteMovie(id);
+export const restoreMovie: typeof cloudDb.restoreMovie = (movie) => impl().restoreMovie(movie);

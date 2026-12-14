@@ -1,6 +1,6 @@
 # Movie Tracker
 
-**🎬 Live web app: [puru2k.github.io/movie-tracker](https://puru2k.github.io/movie-tracker/)** — no install, no sign-up required (browse as a guest, or create an account to sync across devices).
+**Live web app: [puru2k.github.io/movie-tracker](https://puru2k.github.io/movie-tracker/)** — no install, no sign-up required (browse as a guest, or create an account to sync across devices).
 
 A movie tracking web app built with React + TypeScript + Vite. Search films, track what you're watching, rate them, log watch dates, and dig into your stats. Use it instantly as a guest (saved in your browser) or create an account for cloud sync backed by [Supabase](https://supabase.com) (Postgres + Auth + Row-Level Security).
 
@@ -11,8 +11,8 @@ A movie tracking web app built with React + TypeScript + Vite. Search films, tra
 - **Personal ratings** — Letterboxd-style 5-star rating with half-star precision.
 - **Watch-date logging** — record one or more dates you watched a film (or leave it unknown).
 - **Reviews, tags, platforms & rewatch counts** — capture notes, spoiler-tagged reviews, custom tags, where you watched, and how many times.
-- **Discover & advanced search** — trending/popular rows, genre browsing, and rich filters (genre, year, rating, runtime, language).
-- **Stats & achievements** — charts, a watch heatmap, achievements, and yearly/monthly challenges.
+- **Discover & advanced search** — trending/popular rows, iconic cinema quotes, personalized **For You** recommendations, and rich filters (genre, person, year, rating, runtime, language) accessible from the top navbar.
+- **Stats & achievements** — charts, top-20 actors and directors, a watch heatmap, milestone & quirky achievements (up to 1,000+ films), and seasonal/annual challenges.
 - **Import / export** — back up to CSV or import a Letterboxd export; titles are matched and enriched via TMDB.
 - **Accounts** — sign in for per-user cloud storage, with password reset and email confirmation. Or stay a guest — your library is saved in the browser.
 - **Responsive** — works great on desktop and touch/mobile.
@@ -65,9 +65,7 @@ VITE_TMDB_API_KEY=your-tmdb-v3-api-key
 
 ## Deploy
 
-`dist/` is a static bundle — host it anywhere (Vercel, Netlify, Cloudflare Pages, GitHub Pages). Set the three `VITE_*` variables in your host's environment and run `npm run build` there. There's no server to manage; Supabase is the backend.
-
-**This repo auto-deploys to GitHub Pages.** A push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which builds the bundle and publishes it to <https://puru2k.github.io/movie-tracker/>. The three `VITE_*` values are stored as repository **Secrets** (Settings → Secrets and variables → Actions) and injected at build time; `BASE_PATH=/movie-tracker/` is set so assets resolve under the project sub-path.
+**This repo auto-deploys as a static site to GitHub Pages.** A push to `main` triggers [`.github/workflows/deploy.yml`](.github/workflows/deploy.yml), which builds the bundle and publishes it to <https://puru2k.github.io/movie-tracker/>. The three `VITE_*` values are stored as repository **Secrets** (Settings → Secrets and variables → Actions) and injected at build time; `BASE_PATH=/movie-tracker/` is set so assets resolve under the project sub-path. There's no server to manage; Supabase is the optional cloud backend.
 
 > If you fork this, add your own `VITE_SUPABASE_URL`, `VITE_SUPABASE_ANON_KEY`, and `VITE_TMDB_API_KEY` secrets, enable Pages (Settings → Pages → Source: **GitHub Actions**), and add your Pages URL to Supabase → **Authentication → URL Configuration**.
 
@@ -75,16 +73,21 @@ VITE_TMDB_API_KEY=your-tmdb-v3-api-key
 
 ```
 src/                       React + TypeScript frontend
-  components/              UI components (cards, modals, sidebar, auth, stats)
+  components/              UI components (navbar, discover, library, cards, modals, auth, stats)
   lib/
     repo.ts               Data-layer selector: cloud (Supabase) or local (guest)
     cloudDb.ts            Supabase data layer (per-user, RLS)
     localDb.ts            Guest data layer (localStorage)
     supabase.ts           Supabase client + session helpers
-    tmdb.ts               TMDB API client (search, details, images, discover)
+    tmdb.ts               TMDB API client (search, details, credits, extras, discover)
+    stats.ts              Viewing analytics, top-20 rankings, rating curve, heatmap
+    achievements.ts       Unlockable badges + dynamic seasonal & annual challenges
+    quotes.ts             Curated iconic film quotes
     settings.ts           Per-device settings (API key override, display prefs)
-    porting.ts            CSV import/export
-    openExternal.ts       Safe external-link helper
+    porting.ts            CSV import/export (including Letterboxd imports)
+    routes.ts             Query-string deep linking and multi-tab navigation
+    usePagedSearch.ts     Shared paginated search hook
+    format.ts             Date and runtime formatting helpers
   store/useAppStore.ts    Zustand app state + auth
   types.ts                Shared types
 supabase/schema.sql       Cloud table + Row-Level Security policies

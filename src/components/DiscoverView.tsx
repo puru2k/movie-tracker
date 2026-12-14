@@ -1,103 +1,252 @@
-import { useMemo, useState } from "react";
-import { useQueries } from "@tanstack/react-query";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { discoverSearch, getDiscoverList, tmdbImage, type DiscoverCategory } from "../lib/tmdb";
 import { useAppStore } from "../store/useAppStore";
-import {
-  discoverSearch,
-  getDiscoverList,
-  getMovieDetails,
-  tmdbImage,
-  TMDB_GENRES,
-  type DiscoverCategory,
-} from "../lib/tmdb";
-import type { TmdbSearchResult } from "../types";
-import { CheckIcon, FilmIcon, PlusIcon, SearchIcon, StarIcon } from "./Icons";
+import { PosterAddCard } from "./PosterAddCard";
+import { StarRating } from "./StarRating";
+import { buildHref, handleLinkClick } from "../lib/routes";
+import { formatDate, releaseYear } from "../lib/format";
+import { MOVIE_QUOTES } from "../lib/quotes";
+import { FilmIcon } from "./Icons";
+import type { MovieView } from "../types";
 
-const CATEGORIES: { key: DiscoverCategory; label: string }[] = [
-  { key: "trending", label: "Trending this week" },
-  { key: "popular", label: "Popular" },
-  { key: "now_playing", label: "Now playing" },
-  { key: "top_rated", label: "Top rated" },
-  { key: "upcoming", label: "Upcoming" },
+const CATEGORIES: { key: DiscoverCategory; title: string }[] = [
+  { key: "trending", title: "Trending this week" },
+  { key: "popular", title: "Popular right now" },
+  { key: "top_rated", title: "All-time top rated" },
+  { key: "now_playing", title: "In theatres" },
+  { key: "upcoming", title: "Coming soon" },
 ];
 
-// A rotating selection of genres to browse, Netflix-style rows.
-const GENRE_ROWS = [
-  "Action", "Comedy", "Drama", "Science Fiction",
-  "Horror", "Animation", "Thriller", "Romance", "Adventure",
-]
-  .map((name) => TMDB_GENRES.find((g) => g.name === name))
-  .filter((g): g is { id: number; name: string } => Boolean(g));
+const GENRE_ROWS: { id: number; name: string }[] = [
+  { id: 28, name: "Action" },
+  { id: 35, name: "Comedy" },
+  { id: 18, name: "Drama" },
+  { id: 878, name: "Science Fiction" },
+  { id: 27, name: "Horror" },
+  { id: 16, name: "Animation" },
+  { id: 53, name: "Thriller" },
+  { id: 10749, name: "Romance" },
+];
 
-function DiscoverCard({
+function RowSkeleton() {
+  return (
+    <div className="flex gap-3.5 overflow-hidden">
+      {Array.from({ length: 7 }).map((_, i) => (
+        <div key={i} className="w-[144px] shrink-0 space-y-2">
+          <div className="skeleton aspect-[2/3] rounded-xl" />
+          <div className="skeleton h-3.5 w-3/4 rounded" />
+          <div className="skeleton h-3 w-1/3 rounded" />
+        </div>
+      ))}
+    </div>
+  );
+}
+
+interface RowProps {
+  title: string;
+  queryKey: unknown[];
+  fetcher: () => Promise<import("../types").TmdbSearchResult[]>;
+  actionLabel?: string;
+  onAction?: () => void;
+}
+
+function MovieRow({ title, queryKey, fetcher, actionLabel, onAction }: RowProps) {
+  const apiKey = useAppStore((s) => s.apiKey);
+  const movies = useAppStore((s) => s.movies);
+  const selectMovie = useAppStore((s) => s.selectMovie);
+  const addMovieById = useAppStore((s) => s.addMovieById);
+  const [busyId, setBusyId] = useState<number | null>(null);
+
+  const savedIds = useMemo(
+    () => new Set(movies.map((m) => m.tmdb_id)),
+    [movies]
+  );
+
+  const query = useQuery({
+    queryKey,
+    queryFn: fetcher,
+    enabled: Boolean(apiKey),
+    staleTime: 1000 * 60 * 30,
+  });
+
+  const handleAdd = async (tmdbId: number, status: "to_watch" | "watched") => {
+    setBusyId(tmdbId);
+    try {
+      await addMovieById(tmdbId, status);
+    } finally {
+      setBusyId(null);
+    }
+  };
+
+  return (
+    <section>
+      <div className="mb-3.5 flex items-baseline justify-between border-b border-white/[0.08] pb-2">
+        <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-zinc-200">
+          {title}
+        </h2>
+        {onAction && actionLabel && (
+          <button
+            type="button"
+            onClick={onAction}
+            className="text-[11.5px] font-medium text-zinc-400 hover:text-accent transition-colors"
+          >
+            {actionLabel}
+          </button>
+        )}
+      </div>
+
+      {query.isLoading && <RowSkeleton />}
+      {query.error && (
+        <p className="text-xs text-rose-400 py-4">{(query.error as Error).message}</p>
+      )}
+      {query.data && (
+        <div className="scroll-row flex gap-3.5 overflow-x-auto pb-2">
+          {query.data.map((m) => (
+            <div key={m.id} className="w-[144px] shrink-0">
+              <PosterAddCard
+                movie={m}
+                saved={savedIds.has(m.id)}
+                busy={busyId === m.id}
+                onOpen={() => selectMovie(m.id)}
+                onAdd={() => handleAdd(m.id, "to_watch")}
+                onMarkWatched={() => handleAdd(m.id, "watched")}
+              />
+            </div>
+          ))}
+        </div>
+      )}
+    </section>
+  );
+}
+
+function LazyGenreRow({
+  genreId,
+  genreName,
+  apiKey,
+  onExplore,
+}: {
+  genreId: number;
+  genreName: string;
+  apiKey: string;
+  onExplore: () => void;
+}) {
+  const [visible, setVisible] = useState(false);
+  const hostRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const el = hostRef.current;
+    if (!el || visible) return;
+    if (typeof IntersectionObserver === "undefined") {
+      setVisible(true);
+      return;
+    }
+    const obs = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((e) => e.isIntersecting)) {
+          setVisible(true);
+          obs.disconnect();
+        }
+      },
+      { rootMargin: "240px" }
+    );
+    obs.observe(el);
+    return () => obs.disconnect();
+  }, [visible]);
+
+  return (
+    <div ref={hostRef}>
+      {visible ? (
+        <MovieRow
+          title={genreName}
+          queryKey={["discover", "genre", genreId, apiKey]}
+          fetcher={() => discoverSearch({ genreId, sortBy: "popularity.desc" }, apiKey)}
+          actionLabel="Explore more →"
+          onAction={onExplore}
+        />
+      ) : (
+        <section>
+          <div className="mb-3.5 flex items-baseline justify-between border-b border-white/[0.08] pb-2">
+            <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-zinc-200">
+              {genreName}
+            </h2>
+          </div>
+          <RowSkeleton />
+        </section>
+      )}
+    </div>
+  );
+}
+
+function DiarySnippetCard({
   movie,
-  saved,
-  busy,
-  onAdd,
-  onMarkWatched,
   onOpen,
 }: {
-  movie: TmdbSearchResult;
-  saved: boolean;
-  busy: boolean;
-  onAdd: () => void;
-  onMarkWatched: () => void;
+  movie: MovieView;
   onOpen: () => void;
 }) {
-  const poster = tmdbImage(movie.poster_path, "w342");
+  const poster = tmdbImage(movie.poster_path, "w185");
+  const yr = releaseYear(movie.release_date);
+  const latestDate = movie.watch_dates[0];
+  const textSnippet = movie.review || movie.notes;
+
   return (
-    <div className="group w-[128px] shrink-0">
-      <button onClick={onOpen} className="poster cursor-pointer">
+    <div className="card p-3.5 flex gap-3.5 hover:border-white/[0.14] transition-colors">
+      <a
+        href={buildHref({ movieId: movie.tmdb_id })}
+        onClick={(e) => handleLinkClick(e, onOpen)}
+        className="w-14 aspect-[2/3] shrink-0 overflow-hidden rounded-lg bg-ink-800 border border-white/[0.06]"
+      >
         {poster ? (
-          <img src={poster} alt={movie.title} loading="lazy" />
+          <img
+            src={poster}
+            alt={movie.title}
+            loading="lazy"
+            className="h-full w-full object-cover"
+          />
         ) : (
-          <div className="flex h-full w-full items-center justify-center text-ink-600">
-            <FilmIcon width={26} height={26} />
+          <div className="flex h-full items-center justify-center text-zinc-600">
+            <FilmIcon width={20} height={20} />
           </div>
         )}
+      </a>
 
-        {movie.vote_average != null && movie.vote_average > 0 && (
-          <div className="badge-glass absolute right-1.5 top-1.5 text-accent">
-            <StarIcon width={10} height={10} />
-            {movie.vote_average.toFixed(1)}
-          </div>
-        )}
+      <div className="min-w-0 flex-1 space-y-1.5">
+        <div className="flex items-baseline justify-between gap-2">
+          <a
+            href={buildHref({ movieId: movie.tmdb_id })}
+            onClick={(e) => handleLinkClick(e, onOpen)}
+            className="truncate text-[14px] font-semibold text-zinc-100 hover:text-accent transition-colors"
+          >
+            {movie.title}
+          </a>
+          {yr && <span className="shrink-0 text-[11px] font-mono text-zinc-500">{yr}</span>}
+        </div>
 
-        {saved ? (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-md bg-positive/90 px-1.5 py-0.5 text-[10px] font-semibold text-white">
-            <CheckIcon width={11} height={11} /> In library
-          </div>
+        <div className="flex flex-wrap items-center gap-2">
+          {movie.rating !== null && <StarRating value={movie.rating} size={13} />}
+          {latestDate && (
+            <span className="text-[11px] font-mono text-zinc-500">
+              Logged {formatDate(latestDate)}
+            </span>
+          )}
+        </div>
+
+        {textSnippet ? (
+          movie.spoiler ? (
+            <p className="text-[12px] italic text-zinc-500">
+              Review marked as spoiler — open film to reveal.
+            </p>
+          ) : (
+            <p className="line-clamp-2 text-[12.5px] leading-relaxed text-zinc-400">
+              {textSnippet}
+            </p>
+          )
         ) : (
-          <div className="hover-actions absolute bottom-1.5 right-1.5 flex flex-col gap-1.5">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onMarkWatched();
-              }}
-              disabled={busy}
-              title="Mark as watched"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-positive text-white shadow-md transition hover:brightness-110 active:scale-95 disabled:opacity-70"
-            >
-              <CheckIcon width={15} height={15} strokeWidth={2.5} />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onAdd();
-              }}
-              disabled={busy}
-              title="Add to watchlist"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-white shadow-md transition hover:bg-brand-strong active:scale-95 disabled:opacity-70"
-            >
-              <PlusIcon width={16} height={16} strokeWidth={2.5} />
-            </button>
-          </div>
+          <p className="text-[12px] text-zinc-500">
+            {movie.favorite ? "Marked as favorite" : "Watched"}
+          </p>
         )}
-      </button>
-      <div className="mt-1.5 line-clamp-1 text-[12px] font-medium text-white/85">
-        {movie.title}
-      </div>
-      <div className="text-[11px] text-ink-600">
-        {movie.release_date ? movie.release_date.slice(0, 4) : "—"}
       </div>
     </div>
   );
@@ -106,187 +255,116 @@ function DiscoverCard({
 export function DiscoverView() {
   const apiKey = useAppStore((s) => s.apiKey);
   const movies = useAppStore((s) => s.movies);
-  const addMovie = useAppStore((s) => s.addMovie);
-  const selectMovie = useAppStore((s) => s.selectMovie);
+  const userEmail = useAppStore((s) => s.userEmail);
+  const cloud = useAppStore((s) => s.cloud);
+  const guest = useAppStore((s) => s.guest);
+
   const openSettings = useAppStore((s) => s.openSettings);
   const openAdvanced = useAppStore((s) => s.openAdvanced);
+  const selectMovie = useAppStore((s) => s.selectMovie);
+  const setView = useAppStore((s) => s.setView);
+  const setActiveTab = useAppStore((s) => s.setActiveTab);
 
-  const [addingId, setAddingId] = useState<number | null>(null);
-  const [toast, setToast] = useState("");
+  const [quoteIdx, setQuoteIdx] = useState(() =>
+    Math.floor(Math.random() * MOVIE_QUOTES.length),
+  );
+  const quote = MOVIE_QUOTES[quoteIdx % MOVIE_QUOTES.length];
 
-  const savedIds = useMemo(() => new Set(movies.map((m) => m.tmdb_id)), [movies]);
+  const userHandle =
+    cloud && !guest && userEmail ? userEmail.split("@")[0] : null;
 
-  const results = useQueries({
-    queries: CATEGORIES.map((c) => ({
-      queryKey: ["discover", c.key],
-      queryFn: () => getDiscoverList(c.key, apiKey!),
-      enabled: Boolean(apiKey),
-      staleTime: 10 * 60_000,
-    })),
-  });
-
-  const genreResults = useQueries({
-    queries: GENRE_ROWS.map((g) => ({
-      queryKey: ["discover-genre", g.id],
-      queryFn: () =>
-        discoverSearch({ genreId: g.id, sortBy: "popularity.desc" }, apiKey!),
-      enabled: Boolean(apiKey),
-      staleTime: 10 * 60_000,
-    })),
-  });
-
-  async function handleAdd(id: number, status: "to_watch" | "watched" = "to_watch") {
-    if (!apiKey) return;
-    setAddingId(id);
-    try {
-      const details = await getMovieDetails(id, apiKey);
-      // "watched" here logs no watch date by default — it can be added later.
-      await addMovie(details, status);
-      setToast(
-        status === "watched"
-          ? `Marked “${details.title}” as watched`
-          : `Added “${details.title}” to your watchlist`,
-      );
-      window.setTimeout(() => setToast(""), 2500);
-    } finally {
-      setAddingId(null);
-    }
-  }
+  const recentDiary = useMemo(
+    () =>
+      movies
+        .filter((m) => m.status === "watched" || Boolean(m.review) || Boolean(m.rating))
+        .slice(0, 4),
+    [movies]
+  );
 
   if (!apiKey) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <p className="text-[13px] text-ink-600">Add your TMDB API key to browse movies.</p>
-        <button onClick={openSettings} className="btn btn-primary btn-sm">
-          Open Settings
+      <div className="card p-10 text-center max-w-md mx-auto mt-10">
+        <p className="text-sm font-medium text-zinc-100">TMDB key required to browse</p>
+        <p className="mt-1.5 text-xs text-zinc-400 leading-relaxed">
+          Add your free TMDB API key in settings to browse trending, top-rated, and genre rows.
+        </p>
+        <button type="button" onClick={openSettings} className="btn btn-primary btn-sm mt-5">
+          Open settings
         </button>
       </div>
     );
   }
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="order-2 flex flex-wrap gap-1.5 sm:order-1">
-          {GENRE_ROWS.map((g) => (
-            <button key={g.id} onClick={() => openAdvanced(g.id)} className="chip">
-              {g.name}
-            </button>
-          ))}
-        </div>
+    <div className="space-y-9 animate-fade-in">
+      <section>
+        <h1 className="text-2xl md:text-[28px] font-semibold tracking-tight text-zinc-50">
+          {userHandle ? `Welcome back, ${userHandle}` : "Discover cinema"}
+        </h1>
         <button
-          onClick={() => openAdvanced()}
-          className="btn btn-secondary btn-sm order-1 shrink-0 self-start sm:order-2 sm:self-auto"
+          type="button"
+          onClick={() => setQuoteIdx((i) => (i + 1) % MOVIE_QUOTES.length)}
+          title="Click for another quote"
+          className="group mt-2.5 flex flex-col items-start text-left focus:outline-none"
         >
-          <SearchIcon width={14} height={14} />
-          Advanced search
+          <blockquote className="font-serif text-[15px] italic leading-relaxed text-zinc-300 transition-colors group-hover:text-zinc-100">
+            “{quote.quote}”
+          </blockquote>
+          <span className="mt-1 text-[12px] text-zinc-500 transition-colors group-hover:text-accent">
+            — {quote.movie} ({quote.year})
+          </span>
         </button>
-      </div>
+      </section>
 
-      {CATEGORIES.map((c, i) => {
-        const q = results[i];
-        return (
-          <MovieRow
-            key={c.key}
-            label={c.label}
-            isLoading={q.isLoading}
-            error={q.isError ? (q.error instanceof Error ? q.error.message : "Failed to load.") : null}
-            movies={q.data ?? []}
-            savedIds={savedIds}
-            addingId={addingId}
-            onAdd={(id) => handleAdd(id)}
-            onMarkWatched={(id) => handleAdd(id, "watched")}
-            onOpen={selectMovie}
-          />
-        );
-      })}
+      {CATEGORIES.map((c) => (
+        <MovieRow
+          key={c.key}
+          title={c.title}
+          queryKey={["discover", c.key, apiKey]}
+          fetcher={() => getDiscoverList(c.key, apiKey)}
+        />
+      ))}
 
-      <div className="pt-1">
-        <h2 className="mb-1 text-[14px] font-semibold text-white/95">Browse by genre</h2>
-      </div>
-
-      {GENRE_ROWS.map((g, i) => {
-        const q = genreResults[i];
-        return (
-          <MovieRow
-            key={g.id}
-            label={g.name}
-            onLabelClick={() => openAdvanced(g.id)}
-            isLoading={q.isLoading}
-            error={q.isError ? (q.error instanceof Error ? q.error.message : "Failed to load.") : null}
-            movies={q.data ?? []}
-            savedIds={savedIds}
-            addingId={addingId}
-            onAdd={(id) => handleAdd(id)}
-            onMarkWatched={(id) => handleAdd(id, "watched")}
-            onOpen={selectMovie}
-          />
-        );
-      })}
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-lg bg-ink-700 px-4 py-2 text-[13px] text-white shadow-lg ring-1 ring-white/10">
-          {toast}
-        </div>
+      {recentDiary.length > 0 && (
+        <section>
+          <div className="mb-3.5 flex items-baseline justify-between border-b border-white/[0.08] pb-2">
+            <h2 className="text-[11.5px] font-semibold uppercase tracking-[0.09em] text-zinc-200">
+              Recent from your diary
+            </h2>
+            <a
+              href={buildHref({ view: "library", tab: "watched" })}
+              onClick={(e) =>
+                handleLinkClick(e, () => {
+                  setActiveTab("watched");
+                  setView("library");
+                })
+              }
+              className="text-[11.5px] font-medium text-zinc-400 hover:text-accent transition-colors"
+            >
+              View library →
+            </a>
+          </div>
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+            {recentDiary.map((m) => (
+              <DiarySnippetCard
+                key={m.tmdb_id}
+                movie={m}
+                onOpen={() => selectMovie(m.tmdb_id)}
+              />
+            ))}
+          </div>
+        </section>
       )}
+
+      {GENRE_ROWS.slice(0, 6).map((g) => (
+        <LazyGenreRow
+          key={g.id}
+          genreId={g.id}
+          genreName={g.name}
+          apiKey={apiKey}
+          onExplore={() => openAdvanced(g.id)}
+        />
+      ))}
     </div>
-  );
-}
-
-function MovieRow({
-  label,
-  onLabelClick,
-  isLoading,
-  error,
-  movies,
-  savedIds,
-  addingId,
-  onAdd,
-  onMarkWatched,
-  onOpen,
-}: {
-  label: string;
-  onLabelClick?: () => void;
-  isLoading: boolean;
-  error: string | null;
-  movies: TmdbSearchResult[];
-  savedIds: Set<number>;
-  addingId: number | null;
-  onAdd: (id: number) => void;
-  onMarkWatched: (id: number) => void;
-  onOpen: (id: number) => void;
-}) {
-  return (
-    <section>
-      {onLabelClick ? (
-        <button
-          onClick={onLabelClick}
-          className="mb-2.5 text-[13px] font-semibold text-white/90 underline-offset-2 transition hover:text-brand hover:underline"
-        >
-          {label} →
-        </button>
-      ) : (
-        <h3 className="mb-2.5 text-[13px] font-semibold text-white/90">{label}</h3>
-      )}
-      {isLoading ? (
-        <div className="text-[12px] text-ink-600">Loading…</div>
-      ) : error ? (
-        <div className="text-[12px] text-red-400">{error}</div>
-      ) : (
-        <div className="flex gap-3 overflow-x-auto pb-2">
-          {movies.map((m) => (
-            <DiscoverCard
-              key={m.id}
-              movie={m}
-              saved={savedIds.has(m.id)}
-              busy={addingId === m.id}
-              onAdd={() => onAdd(m.id)}
-              onMarkWatched={() => onMarkWatched(m.id)}
-              onOpen={() => onOpen(m.id)}
-            />
-          ))}
-        </div>
-      )}
-    </section>
   );
 }

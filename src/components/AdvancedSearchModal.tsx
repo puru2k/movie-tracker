@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from "react";
-import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "../store/useAppStore";
 import {
-  discoverSearch,
-  getMovieDetails,
+  discoverSearchPaged,
   TMDB_GENRES,
   TMDB_LANGUAGES,
   type AdvancedQuery,
   type SortBy,
 } from "../lib/tmdb";
+import { usePagedSearch } from "../lib/usePagedSearch";
+import type { WatchStatus } from "../types";
 import { CloseIcon, SearchIcon } from "./Icons";
 import { PosterAddCard } from "./PosterAddCard";
 
@@ -21,15 +21,15 @@ const SORTS: { value: SortBy; label: string }[] = [
 
 const CURRENT_YEAR = new Date().getFullYear();
 
-const field = "field";
-const labelCls = "mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-ink-600";
+const labelCls = "mb-1.5 block text-[11px] font-medium uppercase tracking-wide text-zinc-500";
 
 export function AdvancedSearchModal() {
   const apiKey = useAppStore((s) => s.apiKey);
   const movies = useAppStore((s) => s.movies);
-  const addMovie = useAppStore((s) => s.addMovie);
+  const addMovieById = useAppStore((s) => s.addMovieById);
   const selectMovie = useAppStore((s) => s.selectMovie);
   const onClose = useAppStore((s) => s.closeAdvanced);
+  const openSettings = useAppStore((s) => s.openSettings);
   const presetGenreId = useAppStore((s) => s.advancedGenreId);
 
   const [name, setName] = useState<string>("");
@@ -44,11 +44,9 @@ export function AdvancedSearchModal() {
 
   const [query, setQuery] = useState<AdvancedQuery | null>(null);
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [toast, setToast] = useState("");
 
   const savedIds = useMemo(() => new Set(movies.map((m) => m.tmdb_id)), [movies]);
 
-  // When opened from a genre chip elsewhere, run that genre browse immediately.
   useEffect(() => {
     if (presetGenreId != null) {
       setQuery({
@@ -65,12 +63,13 @@ export function AdvancedSearchModal() {
     }
   }, [presetGenreId]);
 
-  const { data, isLoading, isError, error, isFetched } = useQuery({
-    queryKey: ["advanced", query],
-    queryFn: () => discoverSearch(query!, apiKey!),
-    enabled: Boolean(query && apiKey),
-    staleTime: 5 * 60_000,
-  });
+  const { results, isLoading, isError, error, isFetched, hasMore, loadingMore, loadMore } =
+    usePagedSearch(
+      ["advanced", query],
+      Boolean(query && apiKey),
+      (page) => discoverSearchPaged(query!, apiKey!, page),
+      5 * 60_000,
+    );
 
   function runSearch() {
     setQuery({
@@ -99,18 +98,10 @@ export function AdvancedSearchModal() {
     setQuery(null);
   }
 
-  async function handleAdd(id: number, status: "to_watch" | "watched") {
-    if (!apiKey) return;
+  async function handleAdd(id: number, status: WatchStatus) {
     setBusyId(id);
     try {
-      const details = await getMovieDetails(id, apiKey);
-      await addMovie(details, status);
-      setToast(
-        status === "watched"
-          ? `Marked “${details.title}” as watched`
-          : `Added “${details.title}” to your watchlist`,
-      );
-      window.setTimeout(() => setToast(""), 2200);
+      await addMovieById(id, status);
     } finally {
       setBusyId(null);
     }
@@ -124,23 +115,46 @@ export function AdvancedSearchModal() {
   return (
     <div className="overlay items-start justify-center overflow-y-auto" onMouseDown={onClose}>
       <div className="modal my-[4vh] max-w-3xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center justify-between border-b border-white/[0.08] px-6 py-4">
+        <div className="flex items-center justify-between border-b border-white/[0.08] px-5 py-4 sm:px-6">
           <div>
-            <h2 className="text-[16px] font-semibold text-white">Advanced search</h2>
-            <p className="text-[12px] text-ink-600">
+            <h2 className="text-[16px] font-semibold text-zinc-100">Advanced search</h2>
+            <p className="text-[12px] text-zinc-500">
               Find films by title, cast or director, genre, era, rating and more.
             </p>
           </div>
-          <button onClick={onClose} className="btn btn-secondary h-8 w-8 shrink-0 p-0">
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Close"
+            className="btn btn-secondary h-8 w-8 shrink-0 p-0"
+          >
             <CloseIcon width={18} height={18} />
           </button>
         </div>
 
-        <div className="space-y-4 px-6 py-5">
+        <div className="space-y-4 px-5 py-5 sm:px-6">
           {!apiKey ? (
-            <p className="text-[13px] text-ink-600">Add your TMDB API key in Settings to search.</p>
+            <div className="flex flex-col items-start gap-3">
+              <p className="text-[13px] text-zinc-400">Add your TMDB API key in Settings to search.</p>
+              <button
+                onClick={() => {
+                  onClose();
+                  openSettings();
+                }}
+                className="btn btn-primary btn-sm"
+              >
+                Open Settings
+              </button>
+            </div>
           ) : (
             <>
+              <form
+                onSubmit={(e) => {
+                  e.preventDefault();
+                  runSearch();
+                }}
+                className="space-y-4"
+              >
               <div className="grid gap-3 sm:grid-cols-2">
                 <div>
                   <label className={labelCls}>Movie title</label>
@@ -148,7 +162,7 @@ export function AdvancedSearchModal() {
                     <SearchIcon
                       width={14}
                       height={14}
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-600"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
                     />
                     <input
                       value={name}
@@ -157,7 +171,7 @@ export function AdvancedSearchModal() {
                         if (e.key === "Enter") runSearch();
                       }}
                       placeholder="e.g. Blade Runner"
-                      className={`${field} pl-9 placeholder:text-ink-600`}
+                      className="field pl-9"
                     />
                   </div>
                 </div>
@@ -167,7 +181,7 @@ export function AdvancedSearchModal() {
                     <SearchIcon
                       width={14}
                       height={14}
-                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-ink-600"
+                      className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-zinc-500"
                     />
                     <input
                       value={person}
@@ -176,13 +190,13 @@ export function AdvancedSearchModal() {
                         if (e.key === "Enter") runSearch();
                       }}
                       placeholder="e.g. Christopher Nolan"
-                      className={`${field} pl-9 placeholder:text-ink-600`}
+                      className="field pl-9"
                     />
                   </div>
                 </div>
               </div>
               {name.trim() && person.trim() && (
-                <p className="-mt-1 text-[11px] text-ink-600">
+                <p className="-mt-1 text-[11px] text-zinc-500">
                   Tip: title search takes priority. Clear the title to search by cast or director
                   (and combine it with the filters below).
                 </p>
@@ -194,7 +208,7 @@ export function AdvancedSearchModal() {
                   <select
                     value={genreId ?? ""}
                     onChange={(e) => setGenreId(e.target.value ? Number(e.target.value) : null)}
-                    className={field}
+                    className="field"
                   >
                     <option value="">Any genre</option>
                     {TMDB_GENRES.map((g) => (
@@ -209,7 +223,7 @@ export function AdvancedSearchModal() {
                   <select
                     value={language}
                     onChange={(e) => setLanguage(e.target.value)}
-                    className={field}
+                    className="field"
                   >
                     <option value="">Any language</option>
                     {TMDB_LANGUAGES.map((l) => (
@@ -224,7 +238,7 @@ export function AdvancedSearchModal() {
                   <select
                     value={sortBy}
                     onChange={(e) => setSortBy(e.target.value as SortBy)}
-                    className={field}
+                    className="field"
                   >
                     {SORTS.map((s) => (
                       <option key={s.value} value={s.value}>
@@ -242,7 +256,7 @@ export function AdvancedSearchModal() {
                     value={yearFrom}
                     onChange={(e) => setYearFrom(e.target.value)}
                     placeholder="e.g. 1990"
-                    className={`${field} placeholder:text-ink-600`}
+                    className="field"
                   />
                 </div>
                 <div>
@@ -254,7 +268,7 @@ export function AdvancedSearchModal() {
                     value={yearTo}
                     onChange={(e) => setYearTo(e.target.value)}
                     placeholder={`e.g. ${CURRENT_YEAR}`}
-                    className={`${field} placeholder:text-ink-600`}
+                    className="field"
                   />
                 </div>
                 <div>
@@ -266,14 +280,14 @@ export function AdvancedSearchModal() {
                     value={maxRuntime}
                     onChange={(e) => setMaxRuntime(e.target.value)}
                     placeholder="e.g. 120"
-                    className={`${field} placeholder:text-ink-600`}
+                    className="field"
                   />
                 </div>
               </div>
 
               <div>
                 <label className={labelCls}>
-                  Minimum rating {minRating > 0 && <span className="text-brand">· {minRating}+</span>}
+                  Minimum rating {minRating > 0 && <span className="text-zinc-200">· {minRating}+</span>}
                 </label>
                 <input
                   type="range"
@@ -282,51 +296,73 @@ export function AdvancedSearchModal() {
                   step={1}
                   value={minRating}
                   onChange={(e) => setMinRating(Number(e.target.value))}
-                  className="w-full accent-brand"
+                  className="w-full accent-zinc-100"
                 />
-                <div className="flex justify-between text-[10px] text-ink-600">
+                <div className="flex justify-between text-[10px] text-zinc-500">
                   <span>Any</span>
                   <span>9+</span>
                 </div>
               </div>
 
               <div className="flex items-center gap-2">
-                <button onClick={runSearch} className="btn btn-primary btn-md">
+                <button type="submit" className="btn btn-primary btn-md">
                   <SearchIcon width={14} height={14} />
                   Search
                 </button>
-                <button onClick={reset} className="btn btn-secondary btn-md">
+                <button type="button" onClick={reset} className="btn btn-secondary btn-md">
                   Reset
                 </button>
               </div>
+            </form>
 
               {query && (
                 <div className="border-t border-white/[0.06] pt-4">
                   {isLoading ? (
-                    <p className="text-[13px] text-ink-600">Searching…</p>
+                    <div className="grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] gap-3.5">
+                      {Array.from({ length: 8 }).map((_, i) => (
+                        <div key={i} className="space-y-2">
+                          <div className="aspect-[2/3] w-full rounded-lg skeleton" />
+                          <div className="h-3 w-4/5 rounded skeleton" />
+                        </div>
+                      ))}
+                    </div>
                   ) : isError ? (
-                    <p className="text-[13px] text-red-400">
+                    <p className="text-[13px] text-rose-400">
                       {error instanceof Error ? error.message : "Search failed."}
                     </p>
-                  ) : (data?.length ?? 0) === 0 && isFetched ? (
-                    <p className="text-[13px] text-ink-600">
+                  ) : results.length === 0 && isFetched ? (
+                    <p className="text-[13px] text-zinc-500">
                       No films match. Double-check the spelling of a cast/director name, or loosen
                       the filters.
                     </p>
                   ) : (
-                    <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-3">
-                      {(data ?? []).map((m) => (
-                        <PosterAddCard
-                          key={m.id}
-                          movie={m}
-                          saved={savedIds.has(m.id)}
-                          busy={busyId === m.id}
-                          onAdd={() => handleAdd(m.id, "to_watch")}
-                          onMarkWatched={() => handleAdd(m.id, "watched")}
-                          onOpen={() => handleOpen(m.id)}
-                        />
-                      ))}
-                    </div>
+                    <>
+                      <div className="grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] gap-3.5">
+                        {results.map((m) => (
+                          <PosterAddCard
+                            key={m.id}
+                            movie={m}
+                            saved={savedIds.has(m.id)}
+                            busy={busyId === m.id}
+                            onAdd={() => void handleAdd(m.id, "to_watch")}
+                            onMarkWatched={() => void handleAdd(m.id, "watched")}
+                            onOpen={() => handleOpen(m.id)}
+                          />
+                        ))}
+                      </div>
+                      {hasMore && (
+                        <div className="mt-4 text-center">
+                          <button
+                            type="button"
+                            disabled={loadingMore}
+                            onClick={() => void loadMore()}
+                            className="btn btn-secondary btn-sm"
+                          >
+                            {loadingMore ? "Loading…" : "Load more"}
+                          </button>
+                        </div>
+                      )}
+                    </>
                   )}
                 </div>
               )}
@@ -334,12 +370,6 @@ export function AdvancedSearchModal() {
           )}
         </div>
       </div>
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-ink-700 px-4 py-2 text-[13px] text-white shadow-lg ring-1 ring-white/10">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

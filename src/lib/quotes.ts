@@ -1,4 +1,4 @@
-export interface MovieQuote {
+interface MovieQuote {
   quote: string;
   movie: string;
   year: number;

@@ -1,15 +1,22 @@
 import { useMemo, useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { computeInsights, type Count, type StatsRange } from "../lib/stats";
+import { buildHref, handleLinkClick } from "../lib/routes";
 import { posterSrc, TMDB_GENRES } from "../lib/tmdb";
 import type { MovieView } from "../types";
-import { ChartIcon, ClockIcon, FilmIcon, HeartIcon, StarIcon } from "./Icons";
+import { ChartIcon, FilmIcon, StarIcon } from "./Icons";
 import { AchievementsPanel } from "./AchievementsPanel";
 import { WatchHeatmap } from "./WatchHeatmap";
 
 const PIE_COLORS = [
-  "#f59e0b", "#60a5fa", "#34d399", "#f472b6",
-  "#a78bfa", "#f87171", "#22d3ee", "#facc15",
+  "#f4f4f5",
+  "#f5c518",
+  "#34d399",
+  "#a1a1aa",
+  "#fb7185",
+  "#38bdf8",
+  "#a78bfa",
+  "#71717a",
 ];
 
 const RANGE_LABELS: Record<StatsRange, string> = {
@@ -19,71 +26,77 @@ const RANGE_LABELS: Record<StatsRange, string> = {
 };
 
 function formatWatchTime(minutes: number): { value: string; sub: string } {
-  if (minutes <= 0) return { value: "0h", sub: "nothing logged yet" };
+  if (minutes <= 0) return { value: "0h", sub: "No runtime logged" };
   const hours = Math.floor(minutes / 60);
   const mins = minutes % 60;
   const days = (minutes / 60 / 24).toFixed(1);
   return {
     value: hours >= 1 ? `${hours}h ${mins}m` : `${mins}m`,
-    sub: hours >= 24 ? `about ${days} days` : "of screen time",
+    sub: hours >= 24 ? `${days} days total` : "of cinema time",
   };
 }
 
-function Panel({ title, children }: { title: string; children: React.ReactNode }) {
+function ratingTendency(avg: number | null): string {
+  if (avg == null) return "Rate films to build profile";
+  if (avg >= 4.2) return "Generous enthusiast";
+  if (avg >= 3.5) return "Selective optimist";
+  if (avg >= 2.8) return "Balanced critic";
+  return "Tough critic";
+}
+
+function Panel({
+  title,
+  meta,
+  children,
+}: {
+  title: string;
+  meta?: string;
+  children: React.ReactNode;
+}) {
   return (
-    <section className="rounded-xl bg-ink-850/70 p-4 ring-1 ring-white/[0.06]">
-      <h3 className="mb-3 text-[12px] font-semibold uppercase tracking-wider text-ink-600">
-        {title}
-      </h3>
+    <section className="rounded-xl bg-ink-900 p-4 ring-1 ring-white/[0.08]">
+      <div className="mb-3 flex items-baseline justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-zinc-500">
+          {title}
+        </h3>
+        {meta && <span className="text-[11px] tabular-nums text-zinc-500">{meta}</span>}
+      </div>
       {children}
     </section>
   );
 }
 
-function StatCard({
-  icon,
-  value,
+function KpiTile({
   label,
+  value,
   sub,
-  onClick,
 }: {
-  icon: React.ReactNode;
-  value: string;
   label: string;
-  sub?: string;
-  onClick?: () => void;
+  value: string;
+  sub: string;
 }) {
-  const clickable = Boolean(onClick);
   return (
-    <div
-      onClick={onClick}
-      className={`rounded-xl bg-ink-850/70 p-4 text-left ring-1 ring-white/[0.06] ${
-        clickable ? "cursor-pointer transition hover:ring-brand/40" : ""
-      }`}
-    >
-      <div className="mb-3 flex h-8 w-8 items-center justify-center rounded-lg bg-brand/15 text-brand">
-        {icon}
+    <div className="flex flex-col justify-between rounded-xl bg-ink-900 p-4 ring-1 ring-white/[0.08]">
+      <div className="text-[11px] font-medium uppercase tracking-[0.05em] text-zinc-500">
+        {label}
       </div>
-      <div
-        className={`truncate text-2xl font-semibold tracking-tight ${
-          clickable && value !== "—" ? "text-brand" : "text-white"
-        }`}
-      >
+      <div className="mt-2 truncate text-2xl font-semibold tracking-tight tabular-nums text-zinc-100">
         {value}
       </div>
-      <div className="text-[12px] text-white/70">{label}</div>
-      {sub && <div className="truncate text-[11px] text-ink-600">{sub}</div>}
+      <div className="mt-1.5 text-[11.5px] text-zinc-400">
+        <span className="block truncate">{sub}</span>
+      </div>
     </div>
   );
 }
 
 function HBars({
   data,
-  accentTop = false,
+  highlightTop = false,
   onLabel,
 }: {
   data: Count[];
-  accentTop?: boolean;
+  highlightTop?: boolean;
   onLabel?: (label: string) => void;
 }) {
   const max = Math.max(1, ...data.map((d) => d.count));
@@ -95,22 +108,24 @@ function HBars({
             <button
               onClick={() => onLabel(d.label)}
               title={`See ${d.label}'s films`}
-              className="w-28 shrink-0 truncate text-left text-[12px] text-white/75 underline-offset-2 transition hover:text-brand hover:underline"
+              className="w-28 shrink-0 truncate text-left text-[12px] text-zinc-300 underline-offset-2 transition hover:text-white hover:underline"
             >
               {d.label}
             </button>
           ) : (
-            <span className="w-28 shrink-0 truncate text-[12px] text-white/75" title={d.label}>
+            <span className="w-28 shrink-0 truncate text-[12px] text-zinc-300" title={d.label}>
               {d.label}
             </span>
           )}
-          <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
+          <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-white/[0.06]">
             <div
-              className={`h-full rounded-full ${accentTop && i === 0 ? "bg-accent" : "bg-brand"}`}
+              className={`h-full rounded-full ${
+                highlightTop && i === 0 ? "bg-accent" : "bg-zinc-300"
+              }`}
               style={{ width: `${(d.count / max) * 100}%` }}
             />
           </div>
-          <span className="w-6 shrink-0 text-right text-[11px] tabular-nums text-ink-600">
+          <span className="w-6 shrink-0 text-right text-[11px] tabular-nums text-zinc-500">
             {d.count}
           </span>
         </div>
@@ -130,38 +145,38 @@ function GenrePie({ data, onGenre }: { data: Count[]; onGenre?: (label: string) 
     return `${PIE_COLORS[i % PIE_COLORS.length]} ${start}deg ${end}deg`;
   });
   return (
-    <div className="flex items-center gap-5">
+    <div className="flex flex-col items-start gap-5 sm:flex-row sm:items-center">
       <div
-        className="relative h-32 w-32 shrink-0 rounded-full"
+        className="relative h-28 w-28 shrink-0 rounded-full"
         style={{ background: `conic-gradient(${stops.join(", ")})` }}
       >
-        <div className="absolute inset-[22%] flex flex-col items-center justify-center rounded-full bg-ink-850 text-center">
-          <span className="text-lg font-semibold text-white">{total}</span>
-          <span className="text-[9px] text-ink-600">genre tags</span>
+        <div className="absolute inset-[22%] flex flex-col items-center justify-center rounded-full bg-ink-900 text-center">
+          <span className="text-base font-semibold tabular-nums text-zinc-100">{total}</span>
+          <span className="text-[9px] text-zinc-500">tags</span>
         </div>
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-1.5">
+      <div className="flex w-full min-w-0 flex-1 flex-col gap-1.5">
         {data.map((d, i) => {
           const browsable = onGenre && TMDB_GENRES.some((g) => g.name === d.label);
           return (
             <div key={d.label} className="flex items-center gap-2 text-[12px]">
               <span
-                className="h-2.5 w-2.5 shrink-0 rounded-sm"
+                className="h-2 w-2 shrink-0 rounded-sm"
                 style={{ background: PIE_COLORS[i % PIE_COLORS.length] }}
               />
               {browsable ? (
                 <button
                   onClick={() => onGenre!(d.label)}
                   title={`Browse ${d.label} films`}
-                  className="min-w-0 flex-1 truncate text-left text-white/75 underline-offset-2 transition hover:text-brand hover:underline"
+                  className="min-w-0 flex-1 truncate text-left text-zinc-300 underline-offset-2 transition hover:text-white hover:underline"
                 >
                   {d.label}
                 </button>
               ) : (
-                <span className="min-w-0 flex-1 truncate text-white/75">{d.label}</span>
+                <span className="min-w-0 flex-1 truncate text-zinc-300">{d.label}</span>
               )}
-              <span className="tabular-nums text-ink-600">
-                {Math.round((d.count / total) * 100)}%
+              <span className="tabular-nums text-zinc-500">
+                {d.count} · {Math.round((d.count / total) * 100)}%
               </span>
             </div>
           );
@@ -174,39 +189,40 @@ function GenrePie({ data, onGenre }: { data: Count[]; onGenre?: (label: string) 
 function PosterRow({ movies }: { movies: MovieView[] }) {
   const select = useAppStore((s) => s.selectMovie);
   return (
-    <div className="flex gap-3 overflow-x-auto pb-1">
+    <div className="scroll-row flex gap-3 overflow-x-auto pb-1">
       {movies.map((m) => {
         const poster = posterSrc(m, "w185");
         return (
-          <button
+          <a
             key={m.tmdb_id}
-            onClick={() => select(m.tmdb_id)}
-            className="group w-[72px] shrink-0 text-left"
+            href={buildHref({ movieId: m.tmdb_id })}
+            onClick={(e) => handleLinkClick(e, () => select(m.tmdb_id))}
+            className="group w-[76px] shrink-0 text-left no-underline"
           >
-            <div className="relative aspect-[2/3] w-full overflow-hidden rounded-lg bg-ink-800 ring-1 ring-white/[0.06] transition group-hover:ring-white/20">
+            <div className="relative aspect-[2/3] w-full overflow-hidden rounded-md bg-ink-800 ring-1 ring-white/[0.08] transition group-hover:ring-white/25">
               {poster ? (
                 <img src={poster} alt={m.title} className="h-full w-full object-cover" />
               ) : (
-                <div className="flex h-full w-full items-center justify-center text-ink-600">
+                <div className="flex h-full w-full items-center justify-center text-zinc-600">
                   <FilmIcon width={18} height={18} />
                 </div>
               )}
               {m.rating != null && (
-                <div className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-black/70 px-1 text-[10px] font-semibold text-accent">
+                <div className="absolute bottom-1 right-1 flex items-center gap-0.5 rounded bg-black/80 px-1 text-[10px] font-semibold text-accent">
                   <StarIcon width={9} height={9} />
                   {(m.rating / 2).toFixed(1)}
                 </div>
               )}
               {Math.max(m.rewatch_count, m.watch_dates.length) > 1 && (
-                <div className="absolute left-1 top-1 rounded bg-black/70 px-1 text-[9px] font-semibold text-white/90">
+                <div className="absolute left-1 top-1 rounded bg-black/80 px-1 text-[9px] font-semibold text-zinc-100">
                   {Math.max(m.rewatch_count + 1, m.watch_dates.length)}×
                 </div>
               )}
             </div>
-            <div className="mt-1 line-clamp-2 text-[11px] leading-tight text-white/70">
+            <div className="mt-1.5 line-clamp-2 text-[11px] leading-tight text-zinc-300 group-hover:text-white">
               {m.title}
             </div>
-          </button>
+          </a>
         );
       })}
     </div>
@@ -227,13 +243,13 @@ export function StatsView() {
 
   if (movies.length === 0) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-        <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-ink-600">
-          <ChartIcon width={26} height={26} />
+      <div className="flex h-full flex-col items-center justify-center gap-3 py-16 text-center">
+        <span className="flex h-12 w-12 items-center justify-center rounded-xl bg-white/[0.05] text-zinc-400 ring-1 ring-white/[0.08]">
+          <ChartIcon width={22} height={22} />
         </span>
-        <p className="text-[13px] font-medium text-white/85">No insights yet</p>
-        <p className="text-[12px] text-ink-600">
-          Add and rate some movies to see your viewing stats here.
+        <p className="text-[13.5px] font-medium text-zinc-200">No insights yet</p>
+        <p className="text-[12px] text-zinc-500">
+          Add and rate watched films to unlock your viewing analytics.
         </p>
       </div>
     );
@@ -242,30 +258,35 @@ export function StatsView() {
   const time = formatWatchTime(s.totalMinutes);
   const monthMax = Math.max(1, ...s.months.map((m) => m.count));
   const ratingMax = Math.max(1, ...s.ratingDistribution);
-  const longest = s.longestMovie;
   const avgRuntimeLabel =
     s.avgRuntime != null
       ? `${Math.floor(s.avgRuntime / 60)}h ${s.avgRuntime % 60}m`
-      : "—";
+      : null;
+  const completionPct =
+    s.totalTracked > 0 ? Math.round((s.watchedCount / s.totalTracked) * 100) : 0;
+
   const busiestLabel = s.busiestDay
     ? new Date(`${s.busiestDay.date}T00:00:00`).toLocaleDateString(undefined, {
         day: "numeric",
         month: "short",
-        year: "numeric",
       })
-    : "—";
+    : null;
 
   return (
     <div className="space-y-4">
-      {/* Range toggle */}
-      <div className="flex items-center justify-end">
-        <div className="inline-flex rounded-lg bg-ink-850/70 p-0.5 ring-1 ring-white/[0.06]">
+      <div className="flex items-center justify-between gap-3">
+        <span className="text-[12px] text-zinc-500">
+          {range === "all"
+            ? `${s.totalTracked} tracked · ${s.favoriteCount} favorites`
+            : `${s.watchedCount} watched in period`}
+        </span>
+        <div className="inline-flex rounded-lg bg-ink-900 p-0.5 ring-1 ring-white/[0.08]">
           {(Object.keys(RANGE_LABELS) as StatsRange[]).map((r) => (
             <button
               key={r}
               onClick={() => setRange(r)}
               className={`rounded-md px-3 py-1 text-[12px] font-medium transition ${
-                range === r ? "bg-brand text-white" : "text-ink-600 hover:text-white"
+                range === r ? "bg-white/[0.12] text-white" : "text-zinc-500 hover:text-zinc-200"
               }`}
             >
               {RANGE_LABELS[r]}
@@ -274,145 +295,106 @@ export function StatsView() {
         </div>
       </div>
 
-      {/* Overview cards */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard
-          icon={<ChartIcon width={17} height={17} />}
-          value={String(s.watchedCount)}
-          label={range === "all" ? "Watched" : `Watched ${RANGE_LABELS[range].toLowerCase()}`}
-          sub={`${s.ratedCount} rated${range === "all" ? ` · ${s.toWatchCount} to watch` : ""}`}
+      {/* 4 high-signal KPI tiles */}
+      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-4">
+        <KpiTile
+          label={range === "all" ? "Films Watched" : `Watched (${RANGE_LABELS[range]})`}
+          value={`${s.watchedCount}${s.rewatchTotal > 0 ? ` (+${s.rewatchTotal})` : ""}`}
+          sub={
+            range === "all"
+              ? `${completionPct}% of library · ${s.toWatchCount} queued`
+              : `${s.diaryEntries} diary logs · ${s.ratedCount} rated`
+          }
         />
-        <StatCard
-          icon={<ClockIcon width={17} height={17} />}
+        <KpiTile
+          label="Screen Time"
           value={time.value}
-          label="Time watched"
-          sub={time.sub}
+          sub={avgRuntimeLabel ? `Avg ${avgRuntimeLabel} · ${time.sub}` : time.sub}
         />
-        <StatCard
-          icon={<StarIcon width={16} height={16} />}
-          value={s.avgRating != null ? `${s.avgRating.toFixed(1)}` : "—"}
-          label="Average rating"
-          sub={s.avgRating != null ? "out of 5 stars" : "rate a movie to start"}
+        <KpiTile
+          label="Rating Profile"
+          value={s.avgRating != null ? `${s.avgRating.toFixed(2)} ★` : "—"}
+          sub={
+            s.avgRating != null
+              ? `${ratingTendency(s.avgRating)} · ${s.fiveStarCount} five-star`
+              : "No ratings logged yet"
+          }
         />
-        <StatCard
-          icon={<FilmIcon width={17} height={17} />}
-          value={String(s.totalTracked)}
-          label="In your library"
-          sub={s.topGenres[0] ? `top genre: ${s.topGenres[0].label}` : "across all lists"}
-        />
-      </div>
-
-      {/* People highlights */}
-      <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-        <StatCard
-          icon={<FilmIcon width={17} height={17} />}
-          value={s.favoriteActor ?? "—"}
-          label="Favorite actor"
-          sub={s.favoriteActor ? "most seen on screen" : "no cast data yet"}
-          onClick={s.favoriteActor ? () => openPerson(s.favoriteActor!, "cast") : undefined}
-        />
-        <StatCard
-          icon={<FilmIcon width={17} height={17} />}
-          value={s.favoriteDirector ?? "—"}
-          label="Most-seen director"
-          sub={s.favoriteDirector ? "directed the most of your films" : "no director data yet"}
-          onClick={
-            s.favoriteDirector ? () => openPerson(s.favoriteDirector!, "director") : undefined
+        <KpiTile
+          label="Viewing Rhythm"
+          value={s.currentStreakWeeks > 0 ? `${s.currentStreakWeeks} wk streak` : `${s.diaryEntries} logs`}
+          sub={
+            s.busiestDay && busiestLabel
+              ? `Peak: ${s.busiestDay.count} on ${busiestLabel}`
+              : "Log watch dates to track streaks"
           }
         />
       </div>
 
-      {/* More highlights */}
-      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
-        <StatCard
-          icon={<ClockIcon width={16} height={16} />}
-          value={s.favoriteDecade ?? "—"}
-          label="Favorite decade"
-          sub={s.favoriteDecade ? "you watch most from here" : "no release data yet"}
-        />
-        <StatCard
-          icon={<ClockIcon width={16} height={16} />}
-          value={avgRuntimeLabel}
-          label="Average runtime"
-          sub={s.avgRuntime != null ? "per film watched" : "no runtime data"}
-        />
-        <StatCard
-          icon={<ChartIcon width={16} height={16} />}
-          value={s.currentStreakWeeks > 0 ? `${s.currentStreakWeeks} wk` : "—"}
-          label="Current streak"
-          sub={s.currentStreakWeeks > 0 ? "weeks in a row" : "watch something this week"}
-        />
-        <StatCard
-          icon={<HeartIcon width={16} height={16} />}
-          value={s.busiestDay ? `${s.busiestDay.count} films` : "—"}
-          label="Busiest day"
-          sub={s.busiestDay ? busiestLabel : "no viewings logged"}
-        />
-      </div>
-
-      {(s.distinctDirectors > 0 || s.distinctActors > 0) && (
-        <div className="grid grid-cols-2 gap-3">
-          <StatCard
-            icon={<FilmIcon width={16} height={16} />}
-            value={String(s.distinctDirectors)}
-            label="Directors explored"
-            sub="unique directors watched"
-          />
-          <StatCard
-            icon={<FilmIcon width={16} height={16} />}
-            value={String(s.distinctActors)}
-            label="Actors seen"
-            sub="unique performers on screen"
-          />
-        </div>
-      )}
-
-      {longest && (
-        <div className="rounded-xl bg-ink-850/70 p-4 ring-1 ring-white/[0.06]">
-          <div className="flex items-center justify-between gap-3">
-            <div className="min-w-0">
-              <div className="text-[11px] font-semibold uppercase tracking-wider text-ink-600">
-                Longest movie watched
-              </div>
-              <div className="mt-1 truncate text-[15px] font-medium text-white">
-                {longest.title}
-              </div>
-            </div>
-            <div className="shrink-0 text-right">
-              <div className="text-xl font-semibold text-white">
-                {Math.floor((longest.runtime ?? 0) / 60)}h {(longest.runtime ?? 0) % 60}m
-              </div>
-              <div className="text-[11px] text-ink-600">runtime</div>
-            </div>
+      {/* Library status mix bar (All time) */}
+      {range === "all" && s.totalTracked > 0 && (
+        <div className="rounded-xl bg-ink-900 p-4 ring-1 ring-white/[0.08]">
+          <div className="mb-2 flex items-center justify-between text-[11px]">
+            <span className="font-semibold uppercase tracking-[0.06em] text-zinc-500">
+              Library Breakdown
+            </span>
+            <span className="tabular-nums text-zinc-400">
+              {s.watchedCount} watched · {s.watchingCount} watching · {s.toWatchCount} queued ·{" "}
+              {s.droppedCount} dropped
+            </span>
+          </div>
+          <div className="flex h-2 w-full overflow-hidden rounded-full bg-white/[0.05]">
+            <div
+              className="bg-emerald-500"
+              style={{ width: `${(s.watchedCount / s.totalTracked) * 100}%` }}
+              title={`Watched: ${s.watchedCount}`}
+            />
+            <div
+              className="bg-accent"
+              style={{ width: `${(s.watchingCount / s.totalTracked) * 100}%` }}
+              title={`Watching: ${s.watchingCount}`}
+            />
+            <div
+              className="bg-zinc-400"
+              style={{ width: `${(s.toWatchCount / s.totalTracked) * 100}%` }}
+              title={`To Watch: ${s.toWatchCount}`}
+            />
+            <div
+              className="bg-rose-500/80"
+              style={{ width: `${(s.droppedCount / s.totalTracked) * 100}%` }}
+              title={`Dropped: ${s.droppedCount}`}
+            />
           </div>
         </div>
       )}
 
       {/* Heatmap */}
-      <Panel title="Watch heatmap">
+      <Panel title="Watch Activity Heatmap" meta={`${s.heatmapTotal} logs in last 52 weeks`}>
         <WatchHeatmap days={s.heatmap} max={s.heatmapMax} total={s.heatmapTotal} />
       </Panel>
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
         {s.topGenres.length > 0 && (
-          <Panel title="Genre breakdown">
+          <Panel title="Genre Breakdown">
             <GenrePie data={s.topGenres} onGenre={browseGenre} />
           </Panel>
         )}
 
-        {s.topActors.length > 0 && (
-          <Panel title="Most-seen actors">
-            <HBars data={s.topActors} accentTop onLabel={(name) => openPerson(name, "cast")} />
-          </Panel>
-        )}
-
-        <Panel title="Ratings distribution">
-          <div className="flex h-32 items-end gap-1.5">
+        <Panel
+          title="Ratings Distribution"
+          meta={s.ratedCount > 0 ? `${s.ratedCount} rated` : undefined}
+        >
+          <div className="flex h-32 items-end gap-1.5 pt-4">
             {s.ratingDistribution.map((count, i) => (
-              <div key={i} className="flex flex-1 flex-col items-center gap-1">
+              <div key={i} className="group flex flex-1 flex-col items-center gap-1">
+                {count > 0 && (
+                  <span className="text-[10px] tabular-nums text-zinc-500 group-hover:text-zinc-200">
+                    {count}
+                  </span>
+                )}
                 <div className="flex w-full flex-1 items-end">
                   <div
-                    className="w-full rounded-t bg-accent/80"
+                    className="w-full rounded-t bg-accent/85 transition group-hover:bg-accent"
                     style={{ height: `${(count / ratingMax) * 100}%` }}
                     title={`${(i + 1) / 2} stars: ${count}`}
                   />
@@ -420,47 +402,81 @@ export function StatsView() {
               </div>
             ))}
           </div>
-          <div className="mt-1.5 flex justify-between text-[10px] text-ink-600">
-            <span>½</span>
-            <span>★</span>
-            <span>★★</span>
-            <span>★★★</span>
-            <span>★★★★</span>
-            <span>★★★★★</span>
+          <div className="mt-1.5 flex justify-between text-[10px] tabular-nums text-zinc-500">
+            <span>0.5★</span>
+            <span>1★</span>
+            <span>2★</span>
+            <span>3★</span>
+            <span>4★</span>
+            <span>5★</span>
           </div>
         </Panel>
 
-        {s.runtimeDistribution.some((d) => d.count > 0) && (
-          <Panel title="Runtime distribution">
-            <HBars data={s.runtimeDistribution} />
-          </Panel>
-        )}
-
-        {s.byDecade.length > 0 && (
-          <Panel title="Films by decade">
-            <HBars data={s.byDecade} />
-          </Panel>
-        )}
-
         {s.topDirectors.length > 0 && (
-          <Panel title="Most-seen directors">
+          <Panel
+            title="Most-Watched Directors"
+            meta={`Top ${s.topDirectors.length} of ${s.distinctDirectors}`}
+          >
             <HBars
               data={s.topDirectors}
-              accentTop
+              highlightTop
               onLabel={(name) => openPerson(name, "director")}
             />
           </Panel>
         )}
 
+        {s.topActors.length > 0 && (
+          <Panel
+            title="Most-Seen Actors"
+            meta={`Top ${s.topActors.length} of ${s.distinctActors}`}
+          >
+            <HBars
+              data={s.topActors}
+              highlightTop
+              onLabel={(name) => openPerson(name, "cast")}
+            />
+          </Panel>
+        )}
+
+        {s.byDecade.length > 0 && (
+          <Panel
+            title="Release Eras"
+            meta={s.favoriteDecade ? `Peak: ${s.favoriteDecade}` : undefined}
+          >
+            <HBars data={s.byDecade} highlightTop />
+          </Panel>
+        )}
+
+        {s.runtimeDistribution.some((d) => d.count > 0) && (
+          <Panel
+            title="Runtime Distribution"
+            meta={avgRuntimeLabel ? `Avg ${avgRuntimeLabel}` : undefined}
+          >
+            <HBars data={s.runtimeDistribution} />
+          </Panel>
+        )}
+
         {s.months.length > 0 && (
-          <Panel title="Watch activity">
-            <div className="flex h-28 items-end gap-1.5">
+          <Panel
+            title="Monthly Diary Cadence"
+            meta={
+              s.bestMonth
+                ? `Best rated: ${s.bestMonth.label} (${s.bestMonth.avgRating?.toFixed(1)}★)`
+                : undefined
+            }
+          >
+            <div className="flex h-28 items-end gap-1.5 pt-3">
               {s.months.map((m) => (
-                <div key={m.key} className="flex flex-1 flex-col items-center gap-1">
+                <div key={m.key} className="group flex flex-1 flex-col items-center gap-1">
+                  <span className="text-[10px] tabular-nums text-zinc-500 group-hover:text-zinc-200">
+                    {m.count}
+                  </span>
                   <div className="flex w-full flex-1 items-end">
                     <div
-                      className={`w-full rounded-t ${
-                        s.bestMonth?.key === m.key ? "bg-accent" : "bg-brand"
+                      className={`w-full rounded-t transition ${
+                        s.bestMonth?.key === m.key
+                          ? "bg-accent"
+                          : "bg-zinc-300 group-hover:bg-white"
                       }`}
                       style={{ height: `${(m.count / monthMax) * 100}%` }}
                       title={`${m.label}: ${m.count} watched${
@@ -468,37 +484,30 @@ export function StatsView() {
                       }`}
                     />
                   </div>
-                  <span className="w-full truncate text-center text-[9px] text-ink-600">
+                  <span className="w-full truncate text-center text-[9.5px] text-zinc-500">
                     {m.label.split(" ")[0]}
                   </span>
                 </div>
               ))}
             </div>
-            {s.bestMonth && (
-              <p className="mt-2 text-[11px] text-ink-600">
-                Best month:{" "}
-                <span className="text-accent">{s.bestMonth.label}</span> (avg{" "}
-                {s.bestMonth.avgRating?.toFixed(1)}★)
-              </p>
-            )}
           </Panel>
         )}
 
         {s.topPlatforms.length > 0 && (
-          <Panel title="Where you watch">
-            <HBars data={s.topPlatforms} accentTop />
+          <Panel title="Platforms & Venues">
+            <HBars data={s.topPlatforms} highlightTop />
           </Panel>
         )}
       </div>
 
       {s.topRated.length > 0 && (
-        <Panel title="Your highest rated">
+        <Panel title="Highest Rated">
           <PosterRow movies={s.topRated} />
         </Panel>
       )}
 
       {s.mostRewatched.length > 0 && (
-        <Panel title="Most rewatched">
+        <Panel title="Most Rewatched">
           <PosterRow movies={s.mostRewatched} />
         </Panel>
       )}

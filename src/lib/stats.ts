@@ -1,5 +1,7 @@
 import type { MovieView } from "../types";
 
+import { isoToday } from "./format";
+
 export type StatsRange = "all" | "year" | "month";
 
 export interface Count {
@@ -7,7 +9,7 @@ export interface Count {
   count: number;
 }
 
-export interface MonthStat {
+interface MonthStat {
   key: string; // YYYY-MM
   label: string; // e.g. "Mar 2026"
   count: number;
@@ -24,22 +26,24 @@ export interface Insights {
   watchedCount: number;
   watchingCount: number;
   toWatchCount: number;
+  droppedCount: number;
+  favoriteCount: number;
+  rewatchTotal: number;
+  diaryEntries: number;
   totalMinutes: number;
   ratedCount: number;
+  fiveStarCount: number;
   avgRating: number | null; // 0-5
   topGenres: Count[];
   topDirectors: Count[];
   topActors: Count[];
   topPlatforms: Count[];
-  favoriteActor: string | null;
-  favoriteDirector: string | null;
   favoriteDecade: string | null;
-  longestMovie: MovieView | null;
   avgRuntime: number | null; // minutes
   distinctDirectors: number;
   distinctActors: number;
   busiestDay: HeatmapDay | null;
-  currentStreakWeeks: number; // consecutive weeks (incl. this) with ≥1 watch
+  currentStreakWeeks: number; // consecutive weeks (incl. this) with >= 1 watch
   ratingDistribution: number[]; // 10 buckets, index 0 => 0.5 stars ... index 9 => 5 stars
   runtimeDistribution: Count[];
   byDecade: Count[];
@@ -70,35 +74,56 @@ const MONTH_NAMES = [
   "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
 ];
 
-function isoToday(): string {
-  const d = new Date();
-  const off = d.getTimezoneOffset();
-  return new Date(d.getTime() - off * 60_000).toISOString().slice(0, 10);
+/** Consecutive weeks (including current or previous week) with at least one logged watch. */
+export function computeStreakWeeks(dayKeys: Iterable<string>): number {
+  const weekKey = (iso: string): string => {
+    const dt = new Date(`${iso}T00:00:00`);
+    dt.setDate(dt.getDate() - dt.getDay());
+    const off = dt.getTimezoneOffset();
+    return new Date(dt.getTime() - off * 60_000).toISOString().slice(0, 10);
+  };
+  const watchedWeeks = new Set<string>();
+  for (const d of dayKeys) watchedWeeks.add(weekKey(d));
+  let streak = 0;
+  const cursor = new Date(`${isoToday()}T00:00:00`);
+  cursor.setDate(cursor.getDate() - cursor.getDay());
+  for (let i = 0; i < 520; i++) {
+    const off = cursor.getTimezoneOffset();
+    const key = new Date(cursor.getTime() - off * 60_000).toISOString().slice(0, 10);
+    if (watchedWeeks.has(key)) streak += 1;
+    else if (i > 0) break;
+    cursor.setDate(cursor.getDate() - 7);
+  }
+  return streak;
 }
 
 function inRange(dateIso: string, range: StatsRange): boolean {
   if (range === "all") return true;
   const today = isoToday();
   if (range === "year") return dateIso.slice(0, 4) === today.slice(0, 4);
-  return dateIso.slice(0, 7) === today.slice(0, 7); // month
+  return dateIso.slice(0, 7) === today.slice(0, 7);
 }
 
 export function computeInsights(movies: MovieView[], range: StatsRange = "all"): Insights {
-  // Movies in scope: watched, and (for year/month) with at least one watch date in range.
   const scope = movies.filter((m) => {
     if (m.status !== "watched") return false;
     if (range === "all") return true;
     return m.watch_dates.some((d) => inRange(d, range));
   });
 
-  // Viewings counted within the range for time-based totals.
   const viewings = (m: MovieView): number => {
-    if (range === "all") return Math.max(m.watch_dates.length, 1);
+    if (range === "all") return Math.max(m.watch_dates.length, m.rewatch_count + 1);
     return m.watch_dates.filter((d) => inRange(d, range)).length;
   };
 
   const rated = scope.filter((m) => m.rating != null);
+  const fiveStarCount = rated.filter((m) => m.rating === 10).length;
   const totalMinutes = scope.reduce((sum, m) => sum + (m.runtime ?? 0) * viewings(m), 0);
+  const rewatchTotal = scope.reduce((sum, m) => sum + m.rewatch_count, 0);
+  const diaryEntries = scope.reduce(
+    (sum, m) => sum + (range === "all" ? m.watch_dates.length : m.watch_dates.filter((d) => inRange(d, range)).length),
+    0,
+  );
 
   const avgRating =
     rated.length > 0
@@ -108,19 +133,15 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
   const topGenres = topN(tally(scope.flatMap((m) => m.genres)), 8);
   const topDirectors = topN(
     tally(scope.map((m) => m.director).filter((d): d is string => Boolean(d))),
-    6,
+    20,
   );
-  const topActors = topN(tally(scope.flatMap((m) => m.cast_members)), 8);
+  const topActors = topN(tally(scope.flatMap((m) => m.cast_members)), 20);
   const topPlatforms = topN(
     tally(scope.map((m) => m.platform).filter((p): p is string => Boolean(p))),
     6,
   );
 
-  const favoriteActor = topActors[0]?.label ?? null;
-  const favoriteDirector = topDirectors[0]?.label ?? null;
   const withRuntime = scope.filter((m) => m.runtime);
-  const longestMovie =
-    [...withRuntime].sort((a, b) => (b.runtime ?? 0) - (a.runtime ?? 0))[0] ?? null;
   const avgRuntime =
     withRuntime.length > 0
       ? Math.round(
@@ -134,7 +155,7 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
 
   const ratingDistribution = new Array(10).fill(0) as number[];
   for (const m of rated) {
-    const idx = (m.rating as number) - 1; // rating 1..10 => index 0..9
+    const idx = (m.rating as number) - 1;
     if (idx >= 0 && idx < 10) ratingDistribution[idx] += 1;
   }
 
@@ -166,7 +187,7 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
 
   const topRated = [...rated]
     .sort((a, b) => (b.rating ?? 0) - (a.rating ?? 0))
-    .slice(0, 6);
+    .slice(0, 8);
 
   const mostRewatched = scope
     .filter((m) => m.rewatch_count > 0 || m.watch_dates.length > 1)
@@ -175,13 +196,12 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
         Math.max(b.rewatch_count, b.watch_dates.length) -
         Math.max(a.rewatch_count, a.watch_dates.length),
     )
-    .slice(0, 6);
+    .slice(0, 8);
 
-  // Monthly activity from all logged watch dates (independent of range).
   const monthMap = new Map<string, { count: number; ratingSum: number; ratingN: number }>();
   for (const m of movies) {
     for (const d of m.watch_dates) {
-      const key = d.slice(0, 7); // YYYY-MM
+      const key = d.slice(0, 7);
       const entry = monthMap.get(key) ?? { count: 0, ratingSum: 0, ratingN: 0 };
       entry.count += 1;
       if (m.rating != null) {
@@ -209,7 +229,6 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
       .filter((m) => m.avgRating != null)
       .sort((a, b) => (b.avgRating ?? 0) - (a.avgRating ?? 0))[0] ?? null;
 
-  // GitHub-style heatmap: counts per day across all watch dates, for the last ~53 weeks.
   const dayCounts = new Map<string, number>();
   for (const m of movies) {
     for (const d of m.watch_dates) dayCounts.set(d, (dayCounts.get(d) ?? 0) + 1);
@@ -219,36 +238,12 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
       .map(([date, count]) => ({ date, count }))
       .sort((a, b) => b.count - a.count || b.date.localeCompare(a.date))[0] ?? null;
 
-  // Consecutive weeks (including the current one) that have at least one watch.
-  const watchedWeeks = new Set<string>();
-  const weekKey = (iso: string): string => {
-    const dt = new Date(`${iso}T00:00:00`);
-    dt.setDate(dt.getDate() - dt.getDay()); // back to Sunday
-    const off = dt.getTimezoneOffset();
-    return new Date(dt.getTime() - off * 60_000).toISOString().slice(0, 10);
-  };
-  for (const d of dayCounts.keys()) watchedWeeks.add(weekKey(d));
-  let currentStreakWeeks = 0;
-  {
-    const cursor = new Date(`${isoToday()}T00:00:00`);
-    cursor.setDate(cursor.getDate() - cursor.getDay());
-    // Allow the streak to count even if this exact week is still empty but last week had one.
-    for (let i = 0; i < 520; i++) {
-      const off = cursor.getTimezoneOffset();
-      const key = new Date(cursor.getTime() - off * 60_000).toISOString().slice(0, 10);
-      if (watchedWeeks.has(key)) {
-        currentStreakWeeks += 1;
-      } else if (i > 0) {
-        break;
-      }
-      cursor.setDate(cursor.getDate() - 7);
-    }
-  }
+  const currentStreakWeeks = computeStreakWeeks(dayCounts.keys());
 
   const end = new Date(`${isoToday()}T00:00:00`);
   const start = new Date(end);
   start.setDate(start.getDate() - 7 * 52);
-  start.setDate(start.getDate() - start.getDay()); // back up to Sunday
+  start.setDate(start.getDate() - start.getDay());
   const heatmap: HeatmapDay[] = [];
   let heatmapTotal = 0;
   let heatmapMax = 0;
@@ -266,17 +261,19 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
     watchedCount: scope.length,
     watchingCount: movies.filter((m) => m.status === "watching").length,
     toWatchCount: movies.filter((m) => m.status === "to_watch").length,
+    droppedCount: movies.filter((m) => m.status === "dropped").length,
+    favoriteCount: movies.filter((m) => m.favorite === 1).length,
+    rewatchTotal,
+    diaryEntries,
     totalMinutes,
     ratedCount: rated.length,
+    fiveStarCount,
     avgRating,
     topGenres,
     topDirectors,
     topActors,
     topPlatforms,
-    favoriteActor,
-    favoriteDirector,
     favoriteDecade,
-    longestMovie,
     avgRuntime,
     distinctDirectors,
     distinctActors,
@@ -293,14 +290,4 @@ export function computeInsights(movies: MovieView[], range: StatsRange = "all"):
     heatmapTotal,
     heatmapMax,
   };
-}
-
-export function formatWatchTime(minutes: number): string {
-  if (minutes <= 0) return "0m";
-  const days = Math.floor(minutes / 1440);
-  const hours = Math.floor((minutes % 1440) / 60);
-  const mins = minutes % 60;
-  if (days > 0) return `${days}d ${hours}h`;
-  if (hours > 0) return `${hours}h ${mins}m`;
-  return `${mins}m`;
 }

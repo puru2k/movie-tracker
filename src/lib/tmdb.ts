@@ -62,6 +62,8 @@ export async function validateApiKey(apiKey: string): Promise<boolean> {
 }
 
 interface RawSearchResponse {
+  page?: number;
+  total_pages?: number;
   results: Array<{
     id: number;
     title: string;
@@ -73,24 +75,43 @@ interface RawSearchResponse {
   }>;
 }
 
-export async function searchMovies(query: string, apiKey: string): Promise<TmdbSearchResult[]> {
+interface PagedSearchResults {
+  results: TmdbSearchResult[];
+  page: number;
+  totalPages: number;
+}
+
+export async function searchMoviesPaged(
+  query: string,
+  apiKey: string,
+  page = 1,
+): Promise<PagedSearchResults> {
   const trimmed = query.trim();
-  if (!trimmed) return [];
+  if (!trimmed) return { results: [], page: 1, totalPages: 1 };
   const data = await request<RawSearchResponse>("/search/movie", apiKey, {
     query: trimmed,
     include_adult: "false",
     language: "en-US",
-    page: "1",
+    page: String(page),
   });
-  return data.results.map((r) => ({
-    id: r.id,
-    title: r.title,
-    poster_path: r.poster_path,
-    backdrop_path: r.backdrop_path,
-    release_date: r.release_date || null,
-    overview: r.overview,
-    vote_average: r.vote_average,
-  }));
+  return {
+    results: data.results.map((r) => ({
+      id: r.id,
+      title: r.title,
+      poster_path: r.poster_path,
+      backdrop_path: r.backdrop_path,
+      release_date: r.release_date || null,
+      overview: r.overview,
+      vote_average: r.vote_average,
+    })),
+    page: data.page ?? page,
+    totalPages: Math.min(data.total_pages ?? 1, 500),
+  };
+}
+
+export async function searchMovies(query: string, apiKey: string): Promise<TmdbSearchResult[]> {
+  const { results } = await searchMoviesPaged(query, apiKey, 1);
+  return results;
 }
 
 export type DiscoverCategory =
@@ -193,7 +214,7 @@ export interface AdvancedQuery {
 }
 
 /** Resolve a person's name to their most relevant TMDB id (cast or crew). */
-export async function findPersonId(name: string, apiKey: string): Promise<number | null> {
+async function findPersonId(name: string, apiKey: string): Promise<number | null> {
   const trimmed = name.trim();
   if (!trimmed) return null;
   const search = await request<RawPersonSearch>("/search/person", apiKey, {
@@ -222,10 +243,11 @@ interface RawSearchItemFull {
  * Advanced search. When a title is given, use /search/movie and apply the other
  * filters client-side; otherwise use /discover/movie with server-side filters.
  */
-export async function discoverSearch(
+export async function discoverSearchPaged(
   q: AdvancedQuery,
   apiKey: string,
-): Promise<TmdbSearchResult[]> {
+  page = 1,
+): Promise<PagedSearchResults> {
   const map = (r: RawSearchItemFull): TmdbSearchResult => ({
     id: r.id,
     title: r.title,
@@ -239,12 +261,16 @@ export async function discoverSearch(
   const name = q.name?.trim();
 
   if (name) {
-    const data = await request<{ results: RawSearchItemFull[] }>("/search/movie", apiKey, {
-      query: name,
-      include_adult: "false",
-      language: "en-US",
-      page: "1",
-    });
+    const data = await request<{ page?: number; total_pages?: number; results: RawSearchItemFull[] }>(
+      "/search/movie",
+      apiKey,
+      {
+        query: name,
+        include_adult: "false",
+        language: "en-US",
+        page: String(page),
+      },
+    );
     let items = data.results;
     if (q.genreId) items = items.filter((i) => (i.genre_ids ?? []).includes(q.genreId!));
     if (q.yearFrom)
@@ -261,13 +287,17 @@ export async function discoverSearch(
         (b.release_date ?? "").localeCompare(a.release_date ?? ""),
       );
     }
-    return items.map(map);
+    return {
+      results: items.map(map),
+      page: data.page ?? page,
+      totalPages: Math.min(data.total_pages ?? 1, 500),
+    };
   }
 
   const params: Record<string, string> = {
     include_adult: "false",
     language: "en-US",
-    page: "1",
+    page: String(page),
     sort_by: q.sortBy,
   };
   // Cast/director filter: resolve the name to a person id, then match films
@@ -275,7 +305,7 @@ export async function discoverSearch(
   const person = q.person?.trim();
   if (person) {
     const personId = await findPersonId(person, apiKey);
-    if (!personId) return [];
+    if (!personId) return { results: [], page: 1, totalPages: 1 };
     params.with_people = String(personId);
   }
   if (q.genreId) params.with_genres = String(q.genreId);
@@ -288,8 +318,24 @@ export async function discoverSearch(
   if (q.maxRuntime) params["with_runtime.lte"] = String(q.maxRuntime);
   if (q.language) params.with_original_language = q.language;
 
-  const data = await request<{ results: RawSearchItemFull[] }>("/discover/movie", apiKey, params);
-  return data.results.map(map);
+  const data = await request<{ page?: number; total_pages?: number; results: RawSearchItemFull[] }>(
+    "/discover/movie",
+    apiKey,
+    params,
+  );
+  return {
+    results: data.results.map(map),
+    page: data.page ?? page,
+    totalPages: Math.min(data.total_pages ?? 1, 500),
+  };
+}
+
+export async function discoverSearch(
+  q: AdvancedQuery,
+  apiKey: string,
+): Promise<TmdbSearchResult[]> {
+  const { results } = await discoverSearchPaged(q, apiKey, 1);
+  return results;
 }
 
 interface RawDetailsResponse {
@@ -307,6 +353,18 @@ interface RawDetailsResponse {
   };
 }
 
+interface CastCredit {
+  name: string;
+  character: string | null;
+  profilePath: string | null;
+}
+
+interface CrewCredit {
+  name: string;
+  job: string;
+  profilePath: string | null;
+}
+
 export interface MovieExtras {
   trailerUrl: string | null;
   voteAverage: number | null;
@@ -314,6 +372,8 @@ export interface MovieExtras {
   /** Streaming provider names (flatrate) for the chosen region. */
   providers: string[];
   providerRegion: string | null;
+  cast: CastCredit[];
+  crew: CrewCredit[];
 }
 
 interface RawExtrasResponse {
@@ -323,16 +383,29 @@ interface RawExtrasResponse {
   "watch/providers"?: {
     results?: Record<string, { flatrate?: Array<{ provider_name: string }> }>;
   };
+  credits?: {
+    cast?: Array<{
+      name: string;
+      character?: string | null;
+      profile_path?: string | null;
+      order: number;
+    }>;
+    crew?: Array<{
+      name: string;
+      job: string;
+      profile_path?: string | null;
+    }>;
+  };
 }
 
-/** Fetch live extras (trailer, public rating, streaming providers). Not persisted. */
+/** Fetch live extras (trailer, public rating, streaming providers, credit portraits). Not persisted. */
 export async function getMovieExtras(
   tmdbId: number,
   apiKey: string,
   region = "US",
 ): Promise<MovieExtras> {
   const data = await request<RawExtrasResponse>(`/movie/${tmdbId}`, apiKey, {
-    append_to_response: "videos,watch/providers",
+    append_to_response: "videos,watch/providers,credits",
     language: "en-US",
   });
 
@@ -346,12 +419,40 @@ export async function getMovieExtras(
   const regionKey = provResults[region] ? region : Object.keys(provResults)[0];
   const flatrate = regionKey ? (provResults[regionKey]?.flatrate ?? []) : [];
 
+  const cast: CastCredit[] = (data.credits?.cast ?? [])
+    .slice()
+    .sort((a, b) => a.order - b.order)
+    .slice(0, 12)
+    .map((c) => ({
+      name: c.name,
+      character: c.character?.trim() || null,
+      profilePath: c.profile_path ?? null,
+    }));
+
+  const priorityJobs = new Set(["Director", "Writer", "Screenplay", "Story", "Director of Photography", "Original Music Composer"]);
+  const seenCrew = new Set<string>();
+  const crew: CrewCredit[] = [];
+  for (const c of data.credits?.crew ?? []) {
+    if (!priorityJobs.has(c.job)) continue;
+    const key = `${c.name}:${c.job}`;
+    if (seenCrew.has(key)) continue;
+    seenCrew.add(key);
+    crew.push({
+      name: c.name,
+      job: c.job,
+      profilePath: c.profile_path ?? null,
+    });
+    if (crew.length >= 10) break;
+  }
+
   return {
     trailerUrl: trailer ? `https://www.youtube.com/watch?v=${trailer.key}` : null,
     voteAverage: data.vote_average ?? null,
     voteCount: data.vote_count ?? null,
     providers: flatrate.map((p) => p.provider_name),
     providerRegion: regionKey ?? null,
+    cast,
+    crew,
   };
 }
 
@@ -388,7 +489,7 @@ interface RawPersonCredits {
   }>;
 }
 
-export interface PersonFilmography {
+interface PersonFilmography {
   personId: number;
   name: string;
   profile_path: string | null;
@@ -459,7 +560,7 @@ export async function getPersonFilmography(
   };
 }
 
-export interface Recommendation extends TmdbSearchResult {
+interface Recommendation extends TmdbSearchResult {
   /** How strongly this was recommended (sum of seed weights). */
   score: number;
 }

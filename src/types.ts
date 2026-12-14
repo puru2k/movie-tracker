@@ -9,10 +9,11 @@ export const STATUS_LABELS: Record<WatchStatus, string> = {
 
 export const STATUS_ORDER: WatchStatus[] = ["to_watch", "watching", "watched", "dropped"];
 
-/** A library section is a watch status or the cross-cutting Favorites view. */
-export type LibraryTab = WatchStatus | "favorites";
+/** A library section is all movies, a watch status, or Favorites. */
+export type LibraryTab = "all" | WatchStatus | "favorites";
 
 export function tabLabel(tab: LibraryTab): string {
+  if (tab === "all") return "All Movies";
   return tab === "favorites" ? "Favorites" : STATUS_LABELS[tab];
 }
 
@@ -20,6 +21,16 @@ export function tabLabel(tab: LibraryTab): string {
 export type LibraryLayout = "grid" | "list";
 /** Poster tile density for the grid layout. */
 export type GridSize = "small" | "medium" | "large";
+/** Sort order for library tabs. */
+export type LibrarySort = "recent" | "rating" | "year" | "title" | "runtime";
+
+export const SORT_LABELS: Record<LibrarySort, string> = {
+  recent: "Recently updated",
+  rating: "Highest rated",
+  year: "Release year",
+  title: "Title (A–Z)",
+  runtime: "Runtime",
+};
 
 /** A movie as stored locally in SQLite. */
 export interface Movie {

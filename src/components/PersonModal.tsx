@@ -1,82 +1,10 @@
 import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useAppStore } from "../store/useAppStore";
-import { getPersonFilmography, getMovieDetails, tmdbImage } from "../lib/tmdb";
-import type { TmdbSearchResult } from "../types";
-import { CheckIcon, ChevronLeftIcon, CloseIcon, FilmIcon, PlusIcon, StarIcon } from "./Icons";
-
-function FilmCard({
-  movie,
-  saved,
-  busy,
-  onAdd,
-  onMarkWatched,
-  onOpen,
-}: {
-  movie: TmdbSearchResult;
-  saved: boolean;
-  busy: boolean;
-  onAdd: () => void;
-  onMarkWatched: () => void;
-  onOpen: () => void;
-}) {
-  const poster = tmdbImage(movie.poster_path, "w342");
-  return (
-    <div className="group w-full">
-      <button onClick={onOpen} className="poster cursor-pointer">
-        {poster ? (
-          <img src={poster} alt={movie.title} loading="lazy" />
-        ) : (
-          <div className="flex h-full w-full items-center justify-center text-ink-600">
-            <FilmIcon width={22} height={22} />
-          </div>
-        )}
-
-        {movie.vote_average != null && movie.vote_average > 0 && (
-          <div className="badge-glass absolute right-1.5 top-1.5 text-[10px] text-accent">
-            <StarIcon width={9} height={9} />
-            {movie.vote_average.toFixed(1)}
-          </div>
-        )}
-
-        {saved ? (
-          <div className="absolute left-1.5 top-1.5 flex items-center gap-1 rounded-md bg-positive/90 px-1.5 py-0.5 text-[9px] font-semibold text-white">
-            <CheckIcon width={10} height={10} /> In library
-          </div>
-        ) : (
-          <div className="hover-actions absolute bottom-1.5 right-1.5 flex flex-col gap-1.5">
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onMarkWatched();
-              }}
-              disabled={busy}
-              title="Mark as watched"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-positive text-white shadow-md transition hover:brightness-110 active:scale-95 disabled:opacity-70"
-            >
-              <CheckIcon width={15} height={15} strokeWidth={2.5} />
-            </button>
-            <button
-              onClick={(e) => {
-                e.stopPropagation();
-                onAdd();
-              }}
-              disabled={busy}
-              title="Add to watchlist"
-              className="flex h-7 w-7 items-center justify-center rounded-full bg-brand text-white shadow-md transition hover:bg-brand-strong active:scale-95 disabled:opacity-70"
-            >
-              <PlusIcon width={16} height={16} strokeWidth={2.5} />
-            </button>
-          </div>
-        )}
-      </button>
-      <div className="mt-1.5 line-clamp-1 text-[12px] font-medium text-white/85">{movie.title}</div>
-      <div className="text-[11px] text-ink-600">
-        {movie.release_date ? movie.release_date.slice(0, 4) : "—"}
-      </div>
-    </div>
-  );
-}
+import { getPersonFilmography, tmdbImage } from "../lib/tmdb";
+import type { TmdbSearchResult, WatchStatus } from "../types";
+import { ChevronLeftIcon, CloseIcon, FilmIcon } from "./Icons";
+import { PosterAddCard } from "./PosterAddCard";
 
 function FilmGrid({
   title,
@@ -98,12 +26,12 @@ function FilmGrid({
   if (films.length === 0) return null;
   return (
     <section>
-      <h3 className="mb-2.5 text-[13px] font-semibold text-white/90">
-        {title} <span className="text-ink-600">· {films.length}</span>
+      <h3 className="mb-2.5 text-[13px] font-semibold text-zinc-100">
+        {title} <span className="tabular-nums text-zinc-500">· {films.length}</span>
       </h3>
-      <div className="grid grid-cols-[repeat(auto-fill,minmax(104px,1fr))] gap-3">
+      <div className="grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] gap-3.5">
         {films.map((m) => (
-          <FilmCard
+          <PosterAddCard
             key={m.id}
             movie={m}
             saved={savedIds.has(m.id)}
@@ -125,12 +53,10 @@ export function PersonModal() {
   const canBack = useAppStore((s) => s.navStack.length > 1);
   const apiKey = useAppStore((s) => s.apiKey);
   const movies = useAppStore((s) => s.movies);
-  const addMovie = useAppStore((s) => s.addMovie);
+  const addMovieById = useAppStore((s) => s.addMovieById);
   const selectMovie = useAppStore((s) => s.selectMovie);
 
   const [busyId, setBusyId] = useState<number | null>(null);
-  const [toast, setToast] = useState("");
-
   const savedIds = useMemo(() => new Set(movies.map((m) => m.tmdb_id)), [movies]);
 
   const { data, isLoading, isError, error } = useQuery({
@@ -142,25 +68,13 @@ export function PersonModal() {
 
   if (!person) return null;
 
-  async function handleAdd(id: number, status: "to_watch" | "watched") {
-    if (!apiKey) return;
+  async function handleAdd(id: number, status: WatchStatus) {
     setBusyId(id);
     try {
-      const details = await getMovieDetails(id, apiKey);
-      await addMovie(details, status);
-      setToast(
-        status === "watched"
-          ? `Marked “${details.title}” as watched`
-          : `Added “${details.title}” to your watchlist`,
-      );
-      window.setTimeout(() => setToast(""), 2200);
+      await addMovieById(id, status);
     } finally {
       setBusyId(null);
     }
-  }
-
-  function handleOpen(id: number) {
-    selectMovie(id);
   }
 
   const roleLabel = person.role === "director" ? "Director" : "Actor";
@@ -169,7 +83,7 @@ export function PersonModal() {
   return (
     <div className="overlay items-start justify-center overflow-y-auto" onMouseDown={closePerson}>
       <div className="modal my-[4vh] max-w-3xl" onMouseDown={(e) => e.stopPropagation()}>
-        <div className="flex items-center gap-3 border-b border-white/[0.08] px-6 py-4">
+        <div className="flex items-center gap-3 border-b border-white/[0.08] px-5 py-4 sm:px-6">
           {canBack && (
             <button
               onClick={navBack}
@@ -180,7 +94,7 @@ export function PersonModal() {
               <ChevronLeftIcon width={18} height={18} />
             </button>
           )}
-          <div className="h-12 w-12 shrink-0 overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/10">
+          <div className="h-11 w-11 shrink-0 overflow-hidden rounded-full bg-ink-800 ring-1 ring-white/15">
             {data?.profile_path ? (
               <img
                 src={tmdbImage(data.profile_path, "w185")!}
@@ -188,33 +102,46 @@ export function PersonModal() {
                 className="h-full w-full object-cover"
               />
             ) : (
-              <div className="flex h-full w-full items-center justify-center text-ink-600">
+              <div className="flex h-full w-full items-center justify-center text-zinc-500">
                 <FilmIcon width={18} height={18} />
               </div>
             )}
           </div>
           <div className="min-w-0 flex-1">
-            <h2 className="truncate text-[17px] font-semibold text-white">
+            <h2 className="truncate text-[16px] font-semibold text-zinc-100">
               {data?.name ?? person.name}
             </h2>
-            <p className="text-[12px] text-ink-600">Filmography · {roleLabel}</p>
+            <p className="text-[12px] text-zinc-500">Filmography · {roleLabel}</p>
           </div>
-          <button onClick={closePerson} className="btn btn-secondary h-8 w-8 shrink-0 p-0">
+          <button
+            onClick={closePerson}
+            aria-label="Close"
+            className="btn btn-secondary h-8 w-8 shrink-0 p-0"
+          >
             <CloseIcon width={18} height={18} />
           </button>
         </div>
 
-        <div className="max-h-[70vh] space-y-6 overflow-y-auto px-6 py-5">
+        <div className="max-h-[70vh] space-y-6 overflow-y-auto px-5 py-5 sm:px-6">
           {!apiKey ? (
-            <p className="text-[13px] text-ink-600">Add your TMDB API key in Settings to browse filmographies.</p>
+            <p className="text-[13px] text-zinc-400">
+              Add your TMDB API key in Settings to browse filmographies.
+            </p>
           ) : isLoading ? (
-            <p className="text-[13px] text-ink-600">Loading filmography…</p>
+            <div className="grid grid-cols-[repeat(auto-fill,minmax(106px,1fr))] gap-3.5">
+              {Array.from({ length: 8 }).map((_, i) => (
+                <div key={i} className="space-y-2">
+                  <div className="aspect-[2/3] w-full rounded-lg skeleton" />
+                  <div className="h-3 w-4/5 rounded skeleton" />
+                </div>
+              ))}
+            </div>
           ) : isError ? (
-            <p className="text-[13px] text-red-400">
+            <p className="text-[13px] text-rose-400">
               {error instanceof Error ? error.message : "Couldn't load this person."}
             </p>
           ) : !data ? (
-            <p className="text-[13px] text-ink-600">No TMDB match found for “{person.name}”.</p>
+            <p className="text-[13px] text-zinc-500">No TMDB match found for “{person.name}”.</p>
           ) : (
             <>
               {directedFirst ? (
@@ -224,18 +151,18 @@ export function PersonModal() {
                     films={data.directed}
                     savedIds={savedIds}
                     busyId={busyId}
-                    onAdd={(id) => handleAdd(id, "to_watch")}
-                    onMarkWatched={(id) => handleAdd(id, "watched")}
-                    onOpen={handleOpen}
+                    onAdd={(id) => void handleAdd(id, "to_watch")}
+                    onMarkWatched={(id) => void handleAdd(id, "watched")}
+                    onOpen={selectMovie}
                   />
                   <FilmGrid
                     title="Also appeared in"
                     films={data.acted}
                     savedIds={savedIds}
                     busyId={busyId}
-                    onAdd={(id) => handleAdd(id, "to_watch")}
-                    onMarkWatched={(id) => handleAdd(id, "watched")}
-                    onOpen={handleOpen}
+                    onAdd={(id) => void handleAdd(id, "to_watch")}
+                    onMarkWatched={(id) => void handleAdd(id, "watched")}
+                    onOpen={selectMovie}
                   />
                 </>
               ) : (
@@ -245,34 +172,28 @@ export function PersonModal() {
                     films={data.acted}
                     savedIds={savedIds}
                     busyId={busyId}
-                    onAdd={(id) => handleAdd(id, "to_watch")}
-                    onMarkWatched={(id) => handleAdd(id, "watched")}
-                    onOpen={handleOpen}
+                    onAdd={(id) => void handleAdd(id, "to_watch")}
+                    onMarkWatched={(id) => void handleAdd(id, "watched")}
+                    onOpen={selectMovie}
                   />
                   <FilmGrid
                     title="Directed"
                     films={data.directed}
                     savedIds={savedIds}
                     busyId={busyId}
-                    onAdd={(id) => handleAdd(id, "to_watch")}
-                    onMarkWatched={(id) => handleAdd(id, "watched")}
-                    onOpen={handleOpen}
+                    onAdd={(id) => void handleAdd(id, "to_watch")}
+                    onMarkWatched={(id) => void handleAdd(id, "watched")}
+                    onOpen={selectMovie}
                   />
                 </>
               )}
               {data.directed.length === 0 && data.acted.length === 0 && (
-                <p className="text-[13px] text-ink-600">No films found for this person.</p>
+                <p className="text-[13px] text-zinc-500">No films found for this person.</p>
               )}
             </>
           )}
         </div>
       </div>
-
-      {toast && (
-        <div className="fixed bottom-6 left-1/2 z-[60] -translate-x-1/2 rounded-lg bg-ink-700 px-4 py-2 text-[13px] text-white shadow-lg ring-1 ring-white/10">
-          {toast}
-        </div>
-      )}
     </div>
   );
 }

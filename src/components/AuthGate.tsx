@@ -1,15 +1,17 @@
 import { useState } from "react";
 import { useAppStore } from "../store/useAppStore";
 import { supabaseEnabled } from "../lib/supabase";
-import { MOVIE_QUOTES } from "../lib/quotes";
+import { randomQuote } from "../lib/quotes";
 import { FilmIcon } from "./Icons";
 
-const quote = MOVIE_QUOTES[Math.floor(Math.random() * MOVIE_QUOTES.length)];
+const quote = randomQuote();
 
 export function AuthGate() {
   const signIn = useAppStore((s) => s.signIn);
   const signUp = useAppStore((s) => s.signUp);
   const continueAsGuest = useAppStore((s) => s.continueAsGuest);
+  const cancelSignIn = useAppStore((s) => s.cancelSignIn);
+  const guest = useAppStore((s) => s.guest);
   const resetPassword = useAppStore((s) => s.resetPassword);
   const resendConfirmation = useAppStore((s) => s.resendConfirmation);
   const updatePassword = useAppStore((s) => s.updatePassword);
@@ -37,11 +39,11 @@ export function AuthGate() {
   };
 
   return (
-    <div className="flex h-screen w-screen items-center justify-center bg-ink-950 p-4 h-[100dvh]">
-      <div className="w-full max-w-sm">
+    <div className="flex h-screen h-[100dvh] w-screen items-center justify-center overflow-y-auto bg-ink-950 p-4">
+      <div className="w-full max-w-sm animate-fade-in">
         <div className="mb-6 flex flex-col items-center gap-3 text-center">
-          <span className="flex h-12 w-12 items-center justify-center rounded-[12px] bg-gradient-to-b from-brand to-brand-strong text-white shadow-lg">
-            <FilmIcon width={26} height={26} />
+          <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-accent/15 text-accent ring-1 ring-accent/25">
+            <FilmIcon width={22} height={22} />
           </span>
           <div>
             <h1 className="text-[18px] font-semibold tracking-[-0.01em] text-white">
@@ -75,7 +77,7 @@ export function AuthGate() {
               placeholder="At least 6 characters"
               className="field"
             />
-            {authError && <p className="mt-3 text-[12px] text-red-400">{authError}</p>}
+            {authError && <p className="mt-3 text-[12px] text-rose-400">{authError}</p>}
             <button
               type="submit"
               disabled={authBusy || newPassword.length < 6}
@@ -102,7 +104,7 @@ export function AuthGate() {
                 <button
                   type="button"
                   onClick={() => void resetPassword(email)}
-                  className="text-[11px] text-ink-600 transition hover:text-brand"
+                  className="text-[11px] text-zinc-400 transition hover:text-white"
                 >
                   Forgot password?
                 </button>
@@ -117,7 +119,7 @@ export function AuthGate() {
               className="field"
             />
 
-            {authError && <p className="mt-3 text-[12px] text-red-400">{authError}</p>}
+            {authError && <p className="mt-3 text-[12px] text-rose-400">{authError}</p>}
             {authNotice && <p className="mt-3 text-[12px] text-emerald-400">{authNotice}</p>}
 
             <button type="submit" disabled={authBusy} className="btn btn-primary btn-lg mt-4 w-full">
@@ -161,10 +163,10 @@ export function AuthGate() {
 
             <button
               type="button"
-              onClick={() => void continueAsGuest()}
+              onClick={() => (guest ? cancelSignIn() : void continueAsGuest())}
               className="btn btn-secondary btn-lg mt-4 w-full"
             >
-              Continue as guest
+              {guest ? "Back to app" : "Continue as guest"}
             </button>
             <p className="mt-2 text-center text-[11px] text-ink-600">
               No account needed — your library is saved on this device. Sign in anytime to sync it.

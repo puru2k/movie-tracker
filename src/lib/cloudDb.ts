@@ -177,3 +177,61 @@ export async function deleteMovie(tmdbId: number): Promise<void> {
   const { error } = await db.from(TABLE).delete().eq("tmdb_id", tmdbId);
   if (error) throw new Error(error.message);
 }
+
+function toCloudPayload(userId: string, m: MovieView) {
+  return {
+    user_id: userId,
+    tmdb_id: m.tmdb_id,
+    title: m.title,
+    poster_path: m.poster_path,
+    backdrop_path: m.backdrop_path,
+    release_date: m.release_date,
+    overview: m.overview,
+    runtime: m.runtime,
+    genres: m.genres,
+    cast_members: m.cast_members,
+    director: m.director,
+    status: m.status,
+    rating: m.rating,
+    watch_date: m.watch_date,
+    watch_dates: m.watch_dates,
+    notes: m.notes,
+    review: m.review,
+    spoiler: m.spoiler,
+    rewatch_count: m.rewatch_count,
+    platform: m.platform,
+    tags: m.tags,
+    favorite: m.favorite,
+    poster_cache: m.poster_cache,
+    updated_at: new Date().toISOString(),
+  };
+}
+
+export async function restoreMovie(movie: MovieView): Promise<void> {
+  const db = requireClient();
+  const userId = await currentUserId();
+  if (!userId) throw new Error("You must be signed in.");
+  const { error } = await db
+    .from(TABLE)
+    .upsert(toCloudPayload(userId, movie), { onConflict: "user_id,tmdb_id", ignoreDuplicates: false });
+  if (error) throw new Error(error.message);
+}
+
+/** Merge guest localStorage movies into the signed-in account without overwriting existing cloud entries. */
+export async function importGuestMovies(guestMovies: MovieView[]): Promise<number> {
+  if (guestMovies.length === 0) return 0;
+  const db = requireClient();
+  const userId = await currentUserId();
+  if (!userId) return 0;
+  const existingIds = await getSavedIds();
+  const toInsert = guestMovies.filter((m) => !existingIds.has(m.tmdb_id));
+  if (toInsert.length === 0) return 0;
+  const { error } = await db
+    .from(TABLE)
+    .upsert(
+      toInsert.map((m) => toCloudPayload(userId, m)),
+      { onConflict: "user_id,tmdb_id", ignoreDuplicates: true },
+    );
+  if (error) throw new Error(error.message);
+  return toInsert.length;
+}

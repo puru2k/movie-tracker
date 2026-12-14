@@ -1,308 +1,159 @@
-import { useEffect, useMemo, useState } from "react";
+import { lazy, Suspense, useEffect } from "react";
 import { useAppStore } from "./store/useAppStore";
-import { tabLabel } from "./types";
-import { Sidebar } from "./components/Sidebar";
-import { MovieCard } from "./components/MovieCard";
-import { MovieListItem } from "./components/MovieListItem";
+import { buildHref, handleLinkClick } from "./lib/routes";
+import { Navbar } from "./components/Navbar";
+import { LibraryView } from "./components/LibraryView";
 import { SearchModal } from "./components/SearchModal";
 import { MovieDetail } from "./components/MovieDetail";
 import { SettingsModal } from "./components/SettingsModal";
-import { StatsView } from "./components/StatsView";
-import { DiscoverView } from "./components/DiscoverView";
-import { RecommendationsView } from "./components/RecommendationsView";
 import { PersonModal } from "./components/PersonModal";
 import { AdvancedSearchModal } from "./components/AdvancedSearchModal";
 import { AuthGate } from "./components/AuthGate";
-import {
-  FilmIcon,
-  SearchIcon,
-  PlusIcon,
-  CloseIcon,
-  MenuIcon,
-} from "./components/Icons";
-import { MOVIE_QUOTES } from "./lib/quotes";
+import { CloseIcon } from "./components/Icons";
 
-const EMPTY_COPY: Record<string, string> = {
-  to_watch: "Movies you plan to watch will show up here.",
-  watching: "Movies you're currently watching will show up here.",
-  watched: "Movies you've finished will show up here.",
-  dropped: "Movies you stopped watching will show up here.",
-  favorites: "Mark movies with the heart to collect favorites here.",
-};
+const StatsView = lazy(() =>
+  import("./components/StatsView").then((m) => ({ default: m.StatsView })),
+);
+const DiscoverView = lazy(() =>
+  import("./components/DiscoverView").then((m) => ({ default: m.DiscoverView })),
+);
+const RecommendationsView = lazy(() =>
+  import("./components/RecommendationsView").then((m) => ({ default: m.RecommendationsView })),
+);
+
+function ViewFallback() {
+  return (
+    <div className="space-y-6 animate-fade-in">
+      <div className="h-5 w-40 rounded-lg skeleton" />
+      <div className="grid grid-cols-2 gap-4 sm:grid-cols-4 md:grid-cols-6">
+        {Array.from({ length: 6 }).map((_, i) => (
+          <div key={i} className="space-y-2">
+            <div className="aspect-[2/3] w-full rounded-lg skeleton" />
+            <div className="h-3 w-3/4 rounded skeleton" />
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
 
 export default function App() {
   const init = useAppStore((s) => s.init);
   const loading = useAppStore((s) => s.loading);
   const error = useAppStore((s) => s.error);
-  const movies = useAppStore((s) => s.movies);
   const view = useAppStore((s) => s.view);
   const activeTab = useAppStore((s) => s.activeTab);
+  const setView = useAppStore((s) => s.setView);
   const openSearch = useAppStore((s) => s.openSearch);
-  const selectMovie = useAppStore((s) => s.selectMovie);
-  const sidebarCollapsed = useAppStore((s) => s.sidebarCollapsed);
-  const toggleSidebar = useAppStore((s) => s.toggleSidebar);
+  const openSettings = useAppStore((s) => s.openSettings);
+  const closeTopModal = useAppStore((s) => s.closeTopModal);
   const advancedOpen = useAppStore((s) => s.advancedOpen);
   const cloud = useAppStore((s) => s.cloud);
-  const guest = useAppStore((s) => s.guest);
   const needsAuth = useAppStore((s) => s.needsAuth);
-  const openSignIn = useAppStore((s) => s.openSignIn);
-  const layout = useAppStore((s) => s.layout);
-  const gridSize = useAppStore((s) => s.gridSize);
-
-  const [filter, setFilter] = useState("");
-  const [guestBannerHidden, setGuestBannerHidden] = useState(false);
-  const isLibrary = view === "library";
-  const isInsights = view === "insights";
-  const isDiscover = view === "discover";
-  const isRecommend = view === "recommend";
+  const toast = useAppStore((s) => s.toast);
+  const dismissToast = useAppStore((s) => s.dismissToast);
 
   useEffect(() => {
     void init();
   }, [init]);
 
-  const inTab = useMemo(
-    () =>
-      activeTab === "favorites"
-        ? movies.filter((m) => m.favorite === 1)
-        : movies.filter((m) => m.status === activeTab),
-    [movies, activeTab],
-  );
-
-  const gridClass =
-    gridSize === "small"
-      ? "grid grid-cols-[repeat(auto-fill,minmax(108px,1fr))] gap-4"
-      : gridSize === "large"
-        ? "grid grid-cols-[repeat(auto-fill,minmax(196px,1fr))] gap-6"
-        : "grid grid-cols-[repeat(auto-fill,minmax(150px,1fr))] gap-5";
-
-  // A fresh quote each time you land on an empty tab.
-  const emptyQuote = useMemo(
-    () => MOVIE_QUOTES[Math.floor(Math.random() * MOVIE_QUOTES.length)],
-    [activeTab],
-  );
-
-  const visible = useMemo(() => {
-    const q = filter.trim().toLowerCase();
-    if (!q) return inTab;
-    return inTab.filter((m) => {
-      const haystack = [
-        m.title,
-        m.director ?? "",
-        m.platform ?? "",
-        ...m.tags,
-        ...m.genres,
-      ]
-        .join(" ")
-        .toLowerCase();
-      return haystack.includes(q);
-    });
-  }, [inTab, filter]);
+  // Global keyboard shortcuts (silent, no visual badges).
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openSearch();
+        return;
+      }
+      if (e.key === "Escape") {
+        closeTopModal();
+      }
+    };
+    window.addEventListener("keydown", onKeyDown);
+    return () => window.removeEventListener("keydown", onKeyDown);
+  }, [openSearch, closeTopModal]);
 
   if (cloud && needsAuth) return <AuthGate />;
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden h-[100dvh]">
-      {cloud && guest && !guestBannerHidden && (
-        <div className="relative flex shrink-0 items-center justify-center gap-2 border-b border-white/[0.08] bg-white/[0.03] px-10 py-1.5 text-center text-[11px] text-white/60">
-          <span>Browsing as a guest — your library is saved on this device.</span>
-          <button
-            onClick={openSignIn}
-            className="rounded-full bg-brand px-2.5 py-0.5 text-[11px] font-medium text-white transition hover:bg-brand-strong active:scale-95"
-          >
-            Sign in to sync
-          </button>
-          <button
-            onClick={() => setGuestBannerHidden(true)}
-            aria-label="Dismiss"
-            title="Dismiss"
-            className="absolute right-2 top-1/2 -translate-y-1/2 rounded-full p-1 text-ink-600 transition hover:bg-white/10 hover:text-white"
-          >
-            <CloseIcon width={13} height={13} />
-          </button>
-        </div>
-      )}
-      {!cloud && (
-        <div className="shrink-0 border-b border-amber-400/20 bg-amber-400/10 px-4 py-1.5 text-center text-[11px] text-amber-300/90">
-          Your library is saved in this browser only.
-        </div>
-      )}
-      <div className="relative flex min-h-0 flex-1 overflow-hidden">
-        {!sidebarCollapsed && (
-          <button
-            aria-label="Close menu"
-            onClick={toggleSidebar}
-            className="animate-overlay-in fixed inset-0 z-40 bg-black/50 backdrop-blur-sm md:hidden"
-          />
-        )}
-        <div
-          className={`fixed inset-y-0 left-0 z-50 shrink-0 transform overflow-hidden shadow-2xl shadow-black/50 transition-transform duration-300 ease-in-out md:static md:z-auto md:transform-none md:shadow-none md:transition-[width] ${
-            sidebarCollapsed ? "-translate-x-full md:w-0" : "translate-x-0 md:w-56"
-          }`}
-        >
-          <Sidebar />
-        </div>
+    <div className="flex h-screen h-[100dvh] w-screen flex-col overflow-hidden bg-ink-950">
+      <Navbar />
 
-        <main className="flex min-w-0 flex-1 flex-col">
-        <header className="flex items-center justify-between gap-3 border-b border-white/[0.06] px-4 py-3 sm:px-6">
-          <div className="flex min-w-0 items-center gap-2 sm:gap-3">
-            <button
-              onClick={toggleSidebar}
-              title="Menu"
-              aria-label="Open menu"
-              className="icon-btn h-9 w-9 shrink-0 md:hidden"
-            >
-              <MenuIcon width={20} height={20} />
-            </button>
-            {sidebarCollapsed && (
-              <button
-                onClick={toggleSidebar}
-                title="Show sidebar"
-                className="hidden h-7 w-7 shrink-0 items-center justify-center rounded-[7px] bg-gradient-to-b from-brand to-brand-strong text-white shadow-sm transition hover:brightness-110 md:flex"
-              >
-                <FilmIcon width={16} height={16} />
-              </button>
-            )}
-            <div className="min-w-0">
-            <h1 className="text-[15px] font-semibold tracking-[-0.01em] text-white/95">
-              {isInsights
-                ? "Statistics"
-                : isDiscover
-                  ? "Discover"
-                  : isRecommend
-                    ? "For You"
-                    : tabLabel(activeTab)}
-            </h1>
-            <p className="text-[11px] text-ink-600">
-              {isInsights ? (
-                `Your viewing habits across ${movies.length} ${
-                  movies.length === 1 ? "movie" : "movies"
-                }`
-              ) : isDiscover ? (
-                "Browse what's trending and popular on TMDB"
-              ) : isRecommend ? (
-                "Personalized picks based on your taste"
-              ) : (
-                <>
-                  {visible.length} {visible.length === 1 ? "movie" : "movies"}
-                  {filter.trim() && ` of ${inTab.length}`}
-                </>
-              )}
-            </p>
-            </div>
-          </div>
-
-          <div className={`flex shrink-0 items-center gap-2 ${isLibrary ? "" : "hidden"}`}>
-            <div className="relative">
-              <SearchIcon
-                width={14}
-                height={14}
-                className="pointer-events-none absolute left-2.5 top-1/2 -translate-y-1/2 text-ink-600"
-              />
-              <input
-                value={filter}
-                onChange={(e) => setFilter(e.target.value)}
-                placeholder="Search your library"
-                className="w-36 rounded-lg bg-white/[0.06] py-1.5 pl-8 pr-7 text-[13px] text-white outline-none ring-1 ring-white/[0.08] transition placeholder:text-ink-600 focus:bg-white/[0.09] focus:ring-2 focus:ring-brand sm:w-56 sm:focus:w-64"
-              />
-              {filter && (
-                <button
-                  onClick={() => setFilter("")}
-                  aria-label="Clear search"
-                  className="absolute right-1.5 top-1/2 -translate-y-1/2 rounded-full p-0.5 text-ink-600 transition hover:bg-white/10 hover:text-white"
-                >
-                  <CloseIcon width={13} height={13} />
-                </button>
-              )}
-            </div>
-
-            <button
-              onClick={openSearch}
-              title="Add a movie"
-              aria-label="Add a movie"
-              className="btn btn-primary btn-sm"
-            >
-              <PlusIcon width={15} height={15} strokeWidth={2.25} />
-              Add
-            </button>
-          </div>
-        </header>
-
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4 sm:px-8 sm:py-6">
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto">
+        <main className="mx-auto w-full max-w-[1100px] flex-1 px-4 py-6 sm:px-6 sm:py-8">
           {loading ? (
-            <div className="flex h-full items-center justify-center text-sm text-ink-600">
-              Loading your library…
-            </div>
+            <ViewFallback />
           ) : error ? (
-            <div className="flex h-full items-center justify-center text-sm text-red-400">
+            <div className="flex py-24 items-center justify-center text-sm text-rose-400">
               {error}
             </div>
-          ) : isInsights ? (
-            <StatsView />
-          ) : isDiscover ? (
-            <DiscoverView />
-          ) : isRecommend ? (
-            <RecommendationsView />
-          ) : visible.length === 0 && filter.trim() ? (
-            <div className="flex h-full flex-col items-center justify-center gap-3 text-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-ink-600">
-                <SearchIcon width={26} height={26} />
-              </span>
-              <p className="text-[13px] font-medium text-white/80">
-                No results for “{filter.trim()}”
-              </p>
-              <button onClick={() => setFilter("")} className="btn btn-secondary btn-sm">
-                Clear search
-              </button>
+          ) : view === "insights" ? (
+            <div key="insights" className="animate-fade-in">
+              <Suspense fallback={<ViewFallback />}>
+                <StatsView />
+              </Suspense>
             </div>
-          ) : visible.length === 0 ? (
-            <div className="flex h-full flex-col items-center justify-center gap-4 text-center">
-              <span className="flex h-14 w-14 items-center justify-center rounded-2xl bg-white/[0.06] text-ink-600">
-                <FilmIcon width={28} height={28} />
-              </span>
-              <div>
-                <p className="text-[13px] font-medium text-white/85">
-                  No movies in {tabLabel(activeTab)}
-                </p>
-                <p className="mt-1 text-[12px] text-ink-600">{EMPTY_COPY[activeTab]}</p>
-              </div>
-              <button onClick={openSearch} className="btn btn-primary btn-sm">
-                <PlusIcon width={15} height={15} strokeWidth={2.25} />
-                Add a movie
-              </button>
-              <figure className="mt-4 max-w-sm">
-                <blockquote className="font-serif text-[13px] italic leading-snug text-white/55">
-                  <span className="text-ink-600">“</span>
-                  {emptyQuote.quote}
-                  <span className="text-ink-600">”</span>
-                </blockquote>
-                <figcaption className="mt-1 text-[11px] text-ink-600">
-                  {emptyQuote.movie} · {emptyQuote.year}
-                </figcaption>
-              </figure>
+          ) : view === "discover" ? (
+            <div key="discover" className="animate-fade-in">
+              <Suspense fallback={<ViewFallback />}>
+                <DiscoverView />
+              </Suspense>
             </div>
-          ) : layout === "list" ? (
-            <div className="flex flex-col gap-2">
-              {visible.map((movie) => (
-                <MovieListItem
-                  key={movie.tmdb_id}
-                  movie={movie}
-                  onClick={() => selectMovie(movie.tmdb_id)}
-                />
-              ))}
+          ) : view === "recommend" ? (
+            <div key="recommend" className="animate-fade-in">
+              <Suspense fallback={<ViewFallback />}>
+                <RecommendationsView />
+              </Suspense>
             </div>
           ) : (
-            <div className={gridClass}>
-              {visible.map((movie) => (
-                <MovieCard
-                  key={movie.tmdb_id}
-                  movie={movie}
-                  onClick={() => selectMovie(movie.tmdb_id)}
-                />
-              ))}
-            </div>
+            <LibraryView />
           )}
-        </div>
         </main>
+
+        <footer className="mt-10 border-t border-white/[0.06] bg-ink-950/60">
+          <div className="mx-auto flex max-w-[1100px] flex-col items-center justify-between gap-3 px-4 py-6 text-[12px] text-zinc-500 sm:flex-row sm:px-6">
+            <nav className="flex flex-wrap items-center justify-center gap-5" aria-label="Footer navigation">
+              <a
+                href={buildHref({ view: "discover" })}
+                onClick={(e) => handleLinkClick(e, () => setView("discover"))}
+                className="transition-colors hover:text-zinc-200"
+              >
+                Discover
+              </a>
+              <a
+                href={buildHref({ view: "library", tab: activeTab })}
+                onClick={(e) => handleLinkClick(e, () => setView("library"))}
+                className="transition-colors hover:text-zinc-200"
+              >
+                Films
+              </a>
+              <a
+                href={buildHref({ view: "recommend" })}
+                onClick={(e) => handleLinkClick(e, () => setView("recommend"))}
+                className="transition-colors hover:text-zinc-200"
+              >
+                For You
+              </a>
+              <a
+                href={buildHref({ view: "insights" })}
+                onClick={(e) => handleLinkClick(e, () => setView("insights"))}
+                className="transition-colors hover:text-zinc-200"
+              >
+                Stats
+              </a>
+              <a
+                href={buildHref({ settings: true })}
+                onClick={(e) => handleLinkClick(e, openSettings)}
+                className="transition-colors hover:text-zinc-200"
+              >
+                Settings
+              </a>
+            </nav>
+            <p className="text-[11.5px] text-zinc-500">
+              Movie Tracker · Film metadata powered by TMDB
+            </p>
+          </div>
+        </footer>
       </div>
 
       <SearchModal />
@@ -310,6 +161,41 @@ export default function App() {
       <PersonModal />
       {advancedOpen && <AdvancedSearchModal />}
       <SettingsModal />
+
+      {toast && (
+        <div
+          role="status"
+          aria-live="polite"
+          className={`animate-toast-in fixed bottom-5 left-1/2 z-[70] flex max-w-[calc(100vw-2rem)] items-center gap-3 rounded-lg px-3.5 py-2.5 text-[13px] shadow-[0_12px_36px_rgba(0,0,0,0.65)] ring-1 ${
+            toast.tone === "error"
+              ? "bg-rose-950 text-rose-100 ring-rose-500/40"
+              : "bg-ink-850 text-zinc-100 ring-white/[0.12]"
+          }`}
+        >
+          <span className="truncate">{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button
+              type="button"
+              onClick={() => {
+                const act = toast.onAction;
+                dismissToast();
+                act?.();
+              }}
+              className="shrink-0 rounded-md bg-zinc-100 px-2.5 py-1 text-[11.5px] font-semibold text-zinc-950 transition hover:bg-white active:scale-95"
+            >
+              {toast.actionLabel}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={dismissToast}
+            aria-label="Dismiss notification"
+            className="shrink-0 rounded p-0.5 text-zinc-400 transition hover:bg-white/10 hover:text-white"
+          >
+            <CloseIcon width={13} height={13} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

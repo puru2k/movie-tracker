@@ -1,5 +1,4 @@
 import { useRef, useState } from "react";
-import { openExternal } from "../lib/openExternal";
 import { useAppStore } from "../store/useAppStore";
 import { validateApiKey } from "../lib/tmdb";
 import { exportLibrary, importLibrary, type ImportProgress } from "../lib/porting";
@@ -12,7 +11,10 @@ export function SettingsModal() {
   const open = useAppStore((s) => s.settingsOpen);
   const close = useAppStore((s) => s.closeSettings);
   const apiKey = useAppStore((s) => s.apiKey);
+  const hasCustomApiKey = useAppStore((s) => s.hasCustomApiKey);
   const saveApiKey = useAppStore((s) => s.saveApiKey);
+  const clearCustomApiKey = useAppStore((s) => s.clearCustomApiKey);
+  const clearGuestLibrary = useAppStore((s) => s.clearGuestLibrary);
   const movies = useAppStore((s) => s.movies);
   const refresh = useAppStore((s) => s.refresh);
   const layout = useAppStore((s) => s.layout);
@@ -31,6 +33,7 @@ export function SettingsModal() {
 
   const [dataMsg, setDataMsg] = useState("");
   const [dataErr, setDataErr] = useState(false);
+  const [confirmClear, setConfirmClear] = useState(false);
   const [progress, setProgress] = useState<ImportProgress | null>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -60,7 +63,7 @@ export function SettingsModal() {
       setMessage(
         e instanceof Error
           ? `Could not save key: ${e.message}`
-          : "Could not save your key. Please run the desktop app (not a browser tab).",
+          : "Could not save your key to local browser storage.",
       );
     }
   }
@@ -165,18 +168,36 @@ export function SettingsModal() {
           </>
         )}
 
-        {!cloud && (
+        {(!cloud || !apiKey || hasCustomApiKey) && (
           <>
-            <label className="mb-2 block text-[13px] font-medium text-white/90">TMDB API Key</label>
-            <p className="mb-3 text-[12px] leading-relaxed text-ink-600">
+            <div className="mb-2 flex items-center justify-between gap-2">
+              <label className="text-[13px] font-medium text-white/90">TMDB API Key</label>
+              {hasCustomApiKey && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    void clearCustomApiKey();
+                    setValue("");
+                    setStatus("idle");
+                    setMessage("");
+                  }}
+                  className="text-[11px] text-zinc-400 underline underline-offset-2 transition hover:text-white"
+                >
+                  Clear saved key
+                </button>
+              )}
+            </div>
+            <p className="mb-3 text-[12px] leading-relaxed text-zinc-400">
               Movie search and metadata are powered by TMDB. Create a free account, then copy your
               API key (v3 auth) from your account settings.{" "}
-              <button
-                className="text-brand underline underline-offset-2 hover:text-brand/80"
-                onClick={() => openExternal("https://www.themoviedb.org/settings/api")}
+              <a
+                href="https://www.themoviedb.org/settings/api"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="text-zinc-200 underline decoration-white/25 underline-offset-2 hover:text-white hover:decoration-white"
               >
                 Get an API key
-              </button>
+              </a>
             </p>
 
             <div className="flex gap-2">
@@ -200,7 +221,7 @@ export function SettingsModal() {
             </div>
 
             {message && (
-              <p className={`mt-2 text-[12px] ${status === "error" ? "text-red-400" : "text-emerald-400"}`}>
+              <p className={`mt-2 text-[12px] ${status === "error" ? "text-rose-400" : "text-emerald-400"}`}>
                 {message}
               </p>
             )}
@@ -210,9 +231,8 @@ export function SettingsModal() {
         )}
 
         <label className="mb-1 block text-[13px] font-medium text-white/90">Display</label>
-        <p className="mb-3 text-[12px] leading-relaxed text-ink-600">
-          Choose how your library is laid out. This applies to the To Watch, Watching, Watched,
-          Dropped and Favorites views.
+        <p className="mb-3 text-[12px] leading-relaxed text-zinc-400">
+          Choose how your library is laid out across all library tabs.
         </p>
 
         <div className="space-y-3">
@@ -229,7 +249,7 @@ export function SettingsModal() {
                   key={id}
                   onClick={() => setLayout(id)}
                   className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1.5 text-[12px] font-medium transition ${
-                    layout === id ? "bg-brand text-white" : "text-ink-600 hover:text-white"
+                    layout === id ? "bg-white/[0.14] text-white" : "text-zinc-400 hover:text-white"
                   }`}
                 >
                   <Icon width={14} height={14} />
@@ -252,7 +272,7 @@ export function SettingsModal() {
                   disabled={layout === "list"}
                   onClick={() => setGridSize(size)}
                   className={`rounded-md px-3 py-1.5 text-[12px] font-medium capitalize transition ${
-                    gridSize === size ? "bg-brand text-white" : "text-ink-600 hover:text-white"
+                    gridSize === size ? "bg-white/[0.14] text-white" : "text-zinc-400 hover:text-white"
                   } ${layout === "list" ? "cursor-not-allowed" : ""}`}
                 >
                   {size}
@@ -266,7 +286,7 @@ export function SettingsModal() {
             <div className="my-5 h-px bg-white/[0.06]" />
 
             <label className="mb-1 block text-[13px] font-medium text-white/90">Data</label>
-            <p className="mb-3 text-[12px] leading-relaxed text-ink-600">
+            <p className="mb-3 text-[12px] leading-relaxed text-zinc-400">
               Back up your library to a CSV file, or import from a CSV — including a Letterboxd
               export. Imported titles are matched and enriched via TMDB.
             </p>
@@ -289,24 +309,60 @@ export function SettingsModal() {
             </div>
             <div className="h-1.5 overflow-hidden rounded-full bg-white/[0.08]">
               <div
-                className="h-full rounded-full bg-brand transition-[width]"
+                className="h-full rounded-full bg-zinc-200 transition-[width]"
                 style={{ width: `${pct}%` }}
               />
             </div>
           </div>
         ) : (
-          <div className="flex gap-2">
-            <button onClick={handleExport} className="btn btn-secondary btn-md flex-1">
-              Export CSV
-            </button>
-            <button onClick={handleImportClick} className="btn btn-secondary btn-md flex-1">
-              Import CSV
-            </button>
+          <div className="space-y-2">
+            <div className="flex gap-2">
+              <button onClick={handleExport} className="btn btn-secondary btn-md flex-1">
+                Export CSV
+              </button>
+              <button onClick={handleImportClick} className="btn btn-secondary btn-md flex-1">
+                Import CSV
+              </button>
+            </div>
+            {guest && movies.length > 0 && (
+              <div className="flex justify-end pt-1">
+                {confirmClear ? (
+                  <div className="flex items-center gap-2">
+                    <span className="text-[11.5px] text-rose-300">Clear all local movies?</span>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmClear(false)}
+                      className="text-[11.5px] text-zinc-400 hover:text-white"
+                    >
+                      Cancel
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setConfirmClear(false);
+                        void clearGuestLibrary();
+                      }}
+                      className="rounded-md bg-rose-600 px-2.5 py-1 text-[11.5px] font-medium text-white hover:bg-rose-500"
+                    >
+                      Confirm clear
+                    </button>
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmClear(true)}
+                    className="text-[11.5px] text-rose-400 transition hover:text-rose-300"
+                  >
+                    Clear local library
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 
         {dataMsg && (
-          <p className={`mt-2 text-[12px] ${dataErr ? "text-red-400" : "text-emerald-400"}`}>
+          <p className={`mt-2 text-[12px] ${dataErr ? "text-rose-400" : "text-emerald-400"}`}>
             {dataMsg}
           </p>
         )}

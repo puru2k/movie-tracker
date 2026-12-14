@@ -13,13 +13,13 @@ interface StarRatingProps {
 function Star({ fill, size }: { fill: "empty" | "half" | "full"; size: number }) {
   return (
     <span className="relative inline-block" style={{ width: size, height: size }}>
-      <StarIcon width={size} height={size} className="absolute inset-0 text-ink-600" />
+      <StarIcon width={size} height={size} className="absolute inset-0 text-ink-700" />
       {fill !== "empty" && (
         <span
           className="absolute inset-0 overflow-hidden"
           style={{ width: fill === "half" ? size / 2 : size }}
         >
-          <StarIcon width={size} height={size} className="text-accent" />
+          <StarIcon width={size} height={size} className="text-accent drop-shadow-[0_0_6px_rgba(245,185,66,0.35)]" />
         </span>
       )}
     </span>
@@ -50,12 +50,19 @@ export function StarRating({ value, onChange, size = 22 }: StarRatingProps) {
   }
 
   return (
-    <div className="inline-flex items-center gap-0.5" onMouseLeave={() => setHover(null)}>
+    <div className="inline-flex items-center gap-1" onMouseLeave={() => setHover(null)}>
       {[0, 1, 2, 3, 4].map((i) => {
         const halfValue = i * 2 + 1;
         const fullValue = i * 2 + 2;
+        const hovered = hover === halfValue || hover === fullValue;
         return (
-          <span key={i} className="relative inline-block" style={{ width: size, height: size }}>
+          <span
+            key={i}
+            className={`relative inline-block transition-transform duration-150 ${
+              hovered ? "scale-115" : ""
+            }`}
+            style={{ width: size, height: size }}
+          >
             <Star fill={fillFor(i)} size={size} />
             <button
               type="button"
